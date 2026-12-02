@@ -249,6 +249,12 @@ jobs:
                       errors.append(f"{f}: '{name}' starts with ? or @ (escape it with a backslash)")
                   if not value.startswith('"') and re.search(r"(?<!\\)'", value):
                       errors.append(f"{f}: '{name}' has an unescaped apostrophe (use \\')")
+                  has_args = re.search(r"%\d+\$[sdf]", value)
+                  rest = re.sub(r"%\d+\$[sdf]|%%", "", value)
+                  if has_args and "%" in rest:
+                      errors.append(f"{f}: '{name}' has placeholders and also a bare % (write %% for a literal percent sign)")
+                  if not has_args and "%%" in value:
+                      print(f"::warning::{f}: '{name}' has no placeholders, so %% is shown as typed (use a single %)")
               if "/values-" in f:
                   lacking = sorted(english - names(f) - {"app_name", "version_label"})
                   if lacking:

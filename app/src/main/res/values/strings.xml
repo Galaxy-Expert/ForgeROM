@@ -7,7 +7,7 @@
 -->
 <resources>
     <string name="app_name" translatable="false">ForgeROM</string>
-    <string name="version_label" translatable="false">0.6 Beta</string>
+    <string name="version_label" translatable="false">0.6.1 Beta</string>
 
     <!-- Common -->
     <string name="hero_tagline">Custom ROM installation, made easier</string>

@@ -706,6 +706,14 @@ private fun PickerScreen(state: UiState, a: Actions) {
 /** Resolves a [UiText] to a string (translated resource or raw AI text). */
 @Composable
 internal fun UiText.asString(): String {
-    val id = res
-    return if (id != null) stringResource(id, *args.toTypedArray()) else raw.orEmpty()
+    val context = LocalContext.current
+    LocalConfiguration.current   // read it so the text is refreshed when the language changes
+    val id = res ?: return raw.orEmpty()
+    return try {
+        // Texts without arguments are not format strings: a plain "%" (like "80%") must never go through String.format.
+        if (args.isEmpty()) context.getString(id) else context.getString(id, *args.toTypedArray())
+    } catch (e: Exception) {
+        // A broken string (for example a bad translation) must never crash the app.
+        runCatching { context.resources.getResourceEntryName(id) }.getOrDefault("")
+    }
 }

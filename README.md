@@ -26,8 +26,9 @@
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="Main_ss.jpg" width="380" alt="Main Menu Screenshot" style="margin-right: 15px;">
-  <img src="Settings_ss.jpg" width="380" alt="Settings Screenshot">
+  <img src="res/Main_ss.jpg" width="380" alt="Main Menu Screenshot" style="margin-right: 15px;">
+  <img src="res/Settings_ss.jpg" width="380" alt="Settings Screenshot">
+  <img src="res/Check_ss.jpg" width="380" Phone Check Menu Screenshot">
 </p>
 
 ---

@@ -7,7 +7,7 @@
 -->
 <resources>
     <string name="app_name" translatable="false">ForgeROM</string>
-    <string name="version_label" translatable="false">0.6.1 Beta</string>
+    <string name="version_label" translatable="false">0.7 Beta</string>
 
     <!-- Common -->
     <string name="hero_tagline">Custom ROM installation, made easier</string>
@@ -53,18 +53,18 @@
     <string name="device_use_detected">Use detected device</string>
 
     <!-- API key -->
-    <string name="api_key_label">Anthropic API key</string>
+    <string name="api_key_label">Google Gemini API key</string>
     <string name="api_key_local_note">Your key is stored encrypted, only on this device.</string>
     <string name="api_key_saved">API key saved ✓</string>
     <string name="api_key_change">Change</string>
     <string name="api_key_done">Done</string>
     <string name="api_guide_toggle">How do I get an API key?</string>
-    <string name="api_guide_step1">1. Sign in or create an account at console.anthropic.com.</string>
-    <string name="api_guide_step2">2. Open Settings → Billing and add credits. A Claude Pro or Max subscription does not include API credits.</string>
-    <string name="api_guide_step3">3. Open Settings → API Keys and tap Create Key.</string>
-    <string name="api_guide_step4">4. Copy the key (it starts with sk-ant-) and paste it above. It is shown only once.</string>
-    <string name="api_guide_cost">Each search uses a small amount of your credits.</string>
-    <string name="api_guide_open">Open Anthropic Console</string>
+    <string name="api_guide_step1">1. Sign in with your Google account at aistudio.google.com.</string>
+    <string name="api_guide_step2">2. Tap Get API key in the menu (no billing account required for free tier).</string>
+    <string name="api_guide_step3">3. Tap Create API key and select or create a Google Cloud project.</string>
+    <string name="api_guide_step4">4. Copy the key (it starts with AIza) and paste it above.</string>
+    <string name="api_guide_cost">Google AI Studio offers a free tier within daily rate limits.</string>
+    <string name="api_guide_open">Open Google AI Studio</string>
 
     <!-- Search -->
     <string name="search_button">Find ROMs &amp; Recoveries</string>
@@ -121,7 +121,7 @@
 
     <!-- AI deep search (optional) -->
     <string name="ai_title">AI deep search (optional)</string>
-    <string name="ai_desc">Searches the web for unofficial ROMs and XDA threads and double-checks the bootloader status. Needs your own Anthropic API key, which is paid per use. The search above is free and needs no key.</string>
+    <string name="ai_desc">Searches the web for unofficial ROMs and XDA threads and double-checks the bootloader status. Needs a free Google AI Studio API key. The search above is free and needs no key.</string>
     <string name="ai_button">Search with AI</string>
     <string name="ai_button_busy">Searching with AI…</string>
 

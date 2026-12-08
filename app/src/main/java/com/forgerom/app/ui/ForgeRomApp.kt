@@ -409,7 +409,7 @@ private fun AiCard(state: UiState, onApiKeyChange: (String) -> Unit, onSearchAi:
                     Text(stringResource(R.string.api_guide_step3), style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(R.string.api_guide_step4), style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(R.string.api_guide_cost), style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(onClick = { uriHandler.openUri(CONSOLE_URL) }) {
+                    FilledTonalButton(onClick = { runCatching { uriHandler.openUri(CONSOLE_URL) } }) {
                         Text(stringResource(R.string.api_guide_open))
                     }
                 }

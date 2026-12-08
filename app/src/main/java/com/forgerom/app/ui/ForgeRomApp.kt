@@ -120,7 +120,7 @@ class Actions(
     val onRefreshDetails: () -> Unit
 )
 
-private const val CONSOLE_URL = "https://console.anthropic.com/settings/keys"
+private const val CONSOLE_URL = "https://aistudio.google.com/app/apikey"
 
 @Composable
 fun ForgeRomApp(state: UiState, a: Actions) {

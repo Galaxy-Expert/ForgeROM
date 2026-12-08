@@ -1,5 +1,6 @@
 package com.forgerom.app.ai
 
+import com.forgerom.app.R
 import com.forgerom.app.device.DeviceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,11 +10,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import com.forgerom.app.R
 
 /**
- * Uses the Anthropic Messages API with the web_search tool to find ROMs/recoveries for a device.
- * XDA has no public API, so instead of scraping pages we let the AI research the web.
+ * Uses the Gemini generateContent API with Google Search grounding to find ROMs/recoveries.
+ * XDA has no public API, so instead of scraping pages we let Gemini research the web.
  */
 class RomFinder(private val client: OkHttpClient) {
 
@@ -24,31 +24,42 @@ class RomFinder(private val client: OkHttpClient) {
         language: String
     ): RomSearchResult = withContext(Dispatchers.IO) {
         val payload = JSONObject()
-            .put("model", MODEL)
-            .put("max_tokens", 4096)
-            .put("system", SYSTEM_PROMPT)
             .put(
-                "tools",
-                JSONArray().put(
-                    JSONObject()
-                        .put("type", "web_search_20250305")
-                        .put("name", "web_search")
-                        .put("max_uses", 6)
+                "system_instruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT))
                 )
             )
             .put(
-                "messages",
+                "contents",
                 JSONArray().put(
                     JSONObject()
                         .put("role", "user")
-                        .put("content", buildUserPrompt(device, marketingName, language))
+                        .put(
+                            "parts",
+                            JSONArray().put(
+                                JSONObject().put("text", buildUserPrompt(device, marketingName, language))
+                            )
+                        )
                 )
             )
+            .put(
+                "tools",
+                JSONArray().put(
+                    JSONObject().put("google_search", JSONObject())
+                )
+            )
+            .put(
+                "generationConfig",
+                JSONObject().put("temperature", 0.2)
+            )
 
+        val url = "$API_BASE/$MODEL:generateContent"
         val request = Request.Builder()
-            .url(API_URL)
-            .header("x-api-key", apiKey)
-            .header("anthropic-version", "2023-06-01")
+            .url(url)
+            .header("x-goog-api-key", apiKey.trim())
+            .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
@@ -75,17 +86,40 @@ class RomFinder(private val client: OkHttpClient) {
     }
 
     private fun parse(raw: String): RomSearchResult {
-        val content = JSONObject(raw).getJSONArray("content")
+        val root = JSONObject(raw)
+        val candidates = root.optJSONArray("candidates")
+            ?: throw UserFacingException(R.string.err_no_result)
+        if (candidates.length() == 0) {
+            throw UserFacingException(R.string.err_no_result)
+        }
+
+        val parts = candidates
+            .optJSONObject(0)
+            ?.optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?: throw UserFacingException(R.string.err_no_result)
+
         val text = buildString {
-            for (i in 0 until content.length()) {
-                val block = content.getJSONObject(i)
-                if (block.optString("type") == "text") append(block.optString("text"))
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.has("text") && !part.isNull("text")) {
+                    append(part.optString("text"))
+                }
             }
         }
-        val start = text.indexOf('{')
-        val end = text.lastIndexOf('}')
-        if (start < 0 || end <= start) throw UserFacingException(R.string.err_no_result)
-        val json = JSONObject(text.substring(start, end + 1))
+
+        val cleanedText = text
+            .replace("```json", "", ignoreCase = true)
+            .replace("```", "")
+            .trim()
+
+        val start = cleanedText.indexOf('{')
+        val end = cleanedText.lastIndexOf('}')
+        if (start < 0 || end <= start) {
+            throw UserFacingException(R.string.err_no_result)
+        }
+
+        val json = JSONObject(cleanedText.substring(start, end + 1))
 
         val roms = json.optJSONArray("roms").mapObjects { o ->
             val url = o.str("url") ?: ""
@@ -109,7 +143,12 @@ class RomFinder(private val client: OkHttpClient) {
         }
         val warnings = buildList {
             val arr = json.optJSONArray("warnings")
-            if (arr != null) for (i in 0 until arr.length()) add(UiText.raw(arr.optString(i)))
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optString(i).trim()
+                    if (item.isNotEmpty()) add(UiText.raw(item))
+                }
+            }
         }
         val bl = json.optJSONObject("bootloader")
         val blStatus = when (bl?.str("status")?.lowercase()) {
@@ -120,6 +159,7 @@ class RomFinder(private val client: OkHttpClient) {
         }
         val bootloader = BootloaderInfo(blStatus, bl?.str("notes")?.let { UiText.raw(it) })
         val locked = blStatus == BootloaderStatus.LOCKED
+
         return RomSearchResult(
             marketingName = json.str("marketing_name"),
             bootloader = bootloader,
@@ -149,9 +189,8 @@ class RomFinder(private val client: OkHttpClient) {
     }
 
     companion object {
-        // The model and tool versions may change over time; update them here if needed.
-        const val MODEL = "claude-sonnet-5-5"
-        private const val API_URL = "https://api.anthropic.com/v1/messages"
+        const val MODEL = "gemini-3.8-flash"
+        private const val API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
         private val SYSTEM_PROMPT = """
 You are the research assistant of the ForgeROM app. For the given Android device, search the web

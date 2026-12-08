@@ -9,11 +9,6 @@ on:
       - "Banner.png"
       - "*.jpg"
   workflow_dispatch:
-    inputs:
-      release:
-        description: "Also publish the APK as a GitHub Release"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -175,12 +170,6 @@ jobs:
           img.save(out)
           PY
 
-      - name: Upload icon preview (the layers exactly as used in the app)
-        uses: actions/upload-artifact@v4
-        with:
-          name: icon-preview
-          path: app/src/main/res/drawable-xxxhdpi/ic_launcher_*.png
-
       - name: Generate language list from values-xx folders
         run: |
           python3 - <<'PY'
@@ -319,22 +308,8 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "dist/ForgeROM_${{ steps.ver.outputs.version }}.apk"
 
       # Note: GitHub always delivers artifacts as a .zip from the Actions page.
-      # For a bare .apk download, use the Release option below.
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ForgeROM_${{ steps.ver.outputs.version }}
           path: dist/ForgeROM_${{ steps.ver.outputs.version }}.apk
-
-      - name: Publish GitHub Release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="v${{ steps.ver.outputs.version }}"
-          APK="dist/ForgeROM_${{ steps.ver.outputs.version }}.apk"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
-          else
-            gh release create "$TAG" "$APK" --title "ForgeROM ${{ steps.ver.outputs.version }}" --prerelease --generate-notes
-          fi

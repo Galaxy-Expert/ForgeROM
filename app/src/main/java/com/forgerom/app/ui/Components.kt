@@ -56,21 +56,27 @@ import com.forgerom.app.UiState
 import kotlinx.coroutines.delay
 
 internal val CardShape = RoundedCornerShape(24.dp)
-internal val HeroBrush = Brush.linearGradient(listOf(Color(0xFF0066FF), Color(0xFF0040B8)))
 
 internal fun Modifier.h() = padding(horizontal = 16.dp)
 
-/** Blue gradient header with rounded bottom corners (used on every screen). */
+/** Dynamic Material You gradient header with rounded bottom corners (used on every screen). */
 @Composable
 internal fun GradientHeader(content: @Composable BoxScope.() -> Unit) {
+    val dynamicBrush = Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+        )
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-            .background(HeroBrush),
+            .background(dynamicBrush),
         content = content
     )
 }
+
 
 /** Two-layer logo: background + foreground (the PNGs in drawable-xxxhdpi). */
 @Composable

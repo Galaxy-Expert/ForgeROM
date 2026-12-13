@@ -182,4 +182,7 @@
     <string name="hint_oem_unsupported">This phone says it does not support OEM unlocking.</string>
     <string name="hint_bootloader_locked">The bootloader is locked. Unlocking it erases all data.</string>
     <string name="hint_connection">Large downloads are better on Wi-Fi.</string>
+
+    <string name="err_api">API error occurred</string>
+    <string name="err_no_result">No results found</string>
 </resources>

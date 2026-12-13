@@ -26,19 +26,26 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # If ForgeROM.zip is in the repository root, unpack it over the sources, commit, and delete the zip.
+      # If a zip matching *ForgeROM*.zip is in the repository root, unpack it over the sources, commit, and delete it.
       # Nothing else is ever deleted. README, LICENSE, .github and app/images are never overwritten.
-      - name: Import project from ForgeROM.zip (if present)
+      - name: Import project from ForgeROM zip (if present)
         env:
           BRANCH: ${{ github.ref_name }}
         run: |
-          if [ ! -f ForgeROM.zip ]; then
-            echo "No ForgeROM.zip, building the sources that are already in the repository"
+          shopt -s nullglob nocaseglob
+          ZIP_FILES=(*ForgeROM*.zip)
+          shopt -u nullglob nocaseglob
+
+          if [ ${#ZIP_FILES[@]} -eq 0 ]; then
+            echo "No *ForgeROM*.zip found, building the sources that are already in the repository"
             exit 0
           fi
+
+          SRC_ZIP="${ZIP_FILES[0]}"
+          echo "Importing from: $SRC_ZIP"
           rm -rf "$RUNNER_TEMP/import"
           mkdir -p "$RUNNER_TEMP/import"
-          unzip -q ForgeROM.zip -d "$RUNNER_TEMP/import"
+          unzip -q "$SRC_ZIP" -d "$RUNNER_TEMP/import"
           python3 - <<'PY'
           import os, re, shutil
           import xml.etree.ElementTree as ET
@@ -103,11 +110,11 @@ jobs:
           print(f"import finished: {copied} files copied, {kept} protected files left alone, {merged} missing entries merged")
           PY
           VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts || echo "unknown")
-          git rm -q ForgeROM.zip
+          git rm -q --ignore-unmatch "$SRC_ZIP"
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Import ForgeROM $VER from ForgeROM.zip"
+          git commit -q -m "Import ForgeROM $VER from $SRC_ZIP"
           for i in 1 2 3; do
             git pull -q --rebase origin "$BRANCH" && git push -q origin "HEAD:$BRANCH" && break
             sleep 3

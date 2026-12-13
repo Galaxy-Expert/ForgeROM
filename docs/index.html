@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ForgeROM Translation Test</title>
+  <title>ForgeROM Translation Tool</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -130,36 +130,36 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>ForgeROM Çeviri Test Sayfası</h1>
-    <p class="sub">Güncel <code>strings.xml</code> dosyasını çekip dil ayarlarını seçebilir ve XML çıktısı alabilirsin.</p>
+    <h1>ForgeROM Translation Tool</h1>
+    <p class="sub">Fetch the latest <code>strings.xml</code>, configure source and target language settings, and export valid Android XML.</p>
 
     <div class="box">
       <div class="grid">
         <div>
-          <label for="repoInput">GitHub Repo (kullanıcı/repo)</label>
+          <label for="repoInput">GitHub Repository (owner/repo)</label>
           <input id="repoInput" type="text" value="Galaxy-Expert/ForgeROM" />
         </div>
         <div>
-          <label for="branchInput">Dal (Branch)</label>
+          <label for="branchInput">Branch</label>
           <input id="branchInput" type="text" value="main" />
         </div>
         <div>
-          <label for="sourceLang">Kaynak Dil</label>
+          <label for="sourceLang">Source Language</label>
           <input id="sourceLang" type="text" value="English (en)" />
         </div>
       </div>
 
       <div class="grid" style="margin-top: 12px;">
         <div>
-          <label for="targetCode">Hedef Dil Kodu (ör. es, de, pt-rBR)</label>
+          <label for="targetCode">Target Language Code (e.g. es, de, pt-rBR)</label>
           <input id="targetCode" type="text" value="es" oninput="updateTargetPreview()" />
         </div>
         <div>
-          <label for="targetName">Hedef Dil Uzun Adı</label>
-          <input id="targetName" type="text" value="Español" oninput="updateTargetPreview()" />
+          <label for="targetName">Target Language Name</label>
+          <input id="targetName" type="text" value="Spanish" oninput="updateTargetPreview()" />
         </div>
         <div>
-          <label>Hedef Dosya Yolu</label>
+          <label>Target Resource Path</label>
           <div class="status" id="targetPathPreview" style="margin-top: 6px; font-family: monospace;">
             app/src/main/res/values-es/strings.xml
           </div>
@@ -167,40 +167,40 @@
       </div>
 
       <div class="row">
-        <button onclick="loadFromGitHub()">Güncel strings.xml Çek</button>
-        <button class="secondary" onclick="toggleManualXml()">XML Elle Yapıştır</button>
-        <span class="meta-pill" id="statsBadge">0 / 0 çevrildi</span>
+        <button onclick="loadFromGitHub()">Fetch Latest strings.xml</button>
+        <button class="secondary" onclick="toggleManualXml()">Paste XML Manually</button>
+        <span class="meta-pill" id="statsBadge">0 / 0 translated</span>
       </div>
 
       <div id="manualBox" style="display: none; margin-top: 12px;">
-        <label for="manualXml">Kaynak strings.xml İçeriği</label>
+        <label for="manualXml">Source strings.xml Content</label>
         <textarea id="manualXml" class="mono" placeholder="<resources>...</resources>"></textarea>
         <div class="row">
-          <button onclick="parseXmlText(document.getElementById('manualXml').value, 'Manuel XML')">Bu XML'i Yükle</button>
+          <button onclick="parseXmlText(document.getElementById('manualXml').value, 'Manual XML')">Load XML</button>
         </div>
       </div>
 
-      <div class="status" id="statusText">Hazır.</div>
+      <div class="status" id="statusText">Ready.</div>
     </div>
 
     <div class="box">
       <div class="row" style="margin-top: 0; margin-bottom: 12px;">
-        <input id="filterInput" type="text" placeholder="Anahtar veya İngilizce metin ara..." oninput="renderList()" style="max-width: 340px;" />
+        <input id="filterInput" type="text" placeholder="Search key or English text..." oninput="renderList()" style="max-width: 340px;" />
         <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400;">
           <input id="onlyUntranslated" type="checkbox" onchange="renderList()" />
-          Sadece çevrilmemişleri göster
+          Show untranslated only
         </label>
       </div>
       <div id="entriesContainer"></div>
     </div>
 
     <div class="box">
-      <label for="outputXml">Üretilen strings.xml Çıktısı</label>
+      <label for="outputXml">Generated strings.xml Output</label>
       <textarea id="outputXml" class="mono" readonly></textarea>
       <div class="row">
-        <button onclick="buildOutputXml()">XML Oluştur</button>
-        <button class="secondary" onclick="copyOutput()">Kopyala</button>
-        <button class="secondary" onclick="downloadOutput()">strings.xml İndir</button>
+        <button onclick="buildOutputXml()">Generate XML</button>
+        <button class="secondary" onclick="copyOutput()">Copy</button>
+        <button class="secondary" onclick="downloadOutput()">Download strings.xml</button>
       </div>
     </div>
   </div>
@@ -235,7 +235,7 @@
       if (!repo) return;
 
       const url = `https://raw.githubusercontent.com/${repo}/${branch}/app/src/main/res/values/strings.xml`;
-      statusEl.textContent = `Çekiliyor: ${url}`;
+      statusEl.textContent = `Fetching: ${url}`;
 
       try {
         const res = await fetch(url, { cache: "no-store" });
@@ -243,7 +243,7 @@
         const xml = await res.text();
         parseXmlText(xml, `GitHub (${repo}@${branch})`);
       } catch (err) {
-        statusEl.textContent = `Otomatik çekilemedi (${err.message}). "XML Elle Yapıştır" ile deneyebilirsin.`;
+        statusEl.textContent = `Could not fetch automatically (${err.message}). Try "Paste XML Manually".`;
       }
     }
 
@@ -252,7 +252,7 @@
       const doc = parser.parseFromString(xmlText, "application/xml");
       const parseErr = doc.querySelector("parsererror");
       if (parseErr) {
-        document.getElementById("statusText").textContent = "XML ayrıştırma hatası: geçerli bir strings.xml değil.";
+        document.getElementById("statusText").textContent = "XML parse error: not a valid strings.xml file.";
         return;
       }
 
@@ -270,7 +270,7 @@
 
       sourceStrings = parsed;
       document.getElementById("statusText").textContent =
-        `${sourceLabel} kaynağından ${sourceStrings.length} çevrilebilir dizgi yüklendi.`;
+        `Loaded ${sourceStrings.length} translatable strings from ${sourceLabel}.`;
       renderList();
       buildOutputXml();
     }
@@ -281,12 +281,12 @@
       const trArgs = (trText.match(/%\d+\$[sdf]/g) || []).sort().join(",");
       const warnings = [];
       if (srcArgs !== trArgs) {
-        warnings.push(`Yer tutucu uyuşmazlığı (kaynak: ${srcArgs || "yok"}, çeviri: ${trArgs || "yok"})`);
+        warnings.push(`Placeholder mismatch (source: ${srcArgs || "none"}, translation: ${trArgs || "none"})`);
       }
       const hasArgs = /%\d+\$[sdf]/.test(trText);
       const stripped = trText.replace(/%\d+\$[sdf]|%%/g, "");
       if (hasArgs && /%/.test(stripped)) {
-        warnings.push("Yer tutucu olan metinde tek % var; sabit yüzde için %% kullan.");
+        warnings.push("Unescaped % found alongside placeholders; use %% for a literal percent sign.");
       }
       return warnings.join(" · ");
     }
@@ -307,7 +307,7 @@
 
     function updateStats() {
       const done = sourceStrings.filter(item => (translations[item.name] || "").trim().length > 0).length;
-      document.getElementById("statsBadge").textContent = `${done} / ${sourceStrings.length} çevrildi`;
+      document.getElementById("statsBadge").textContent = `${done} / ${sourceStrings.length} translated`;
     }
 
     function renderList() {
@@ -323,7 +323,7 @@
       });
 
       if (!sourceStrings.length) {
-        container.innerHTML = `<p class="sub">Henüz dizgi yüklenmedi. Yukarıdan "Güncel strings.xml Çek" butonuna bas.</p>`;
+        container.innerHTML = `<p class="sub">No strings loaded yet. Click "Fetch Latest strings.xml" above.</p>`;
         updateStats();
         return;
       }
@@ -335,13 +335,13 @@
           <div class="string-item">
             <div class="string-head">
               <span>${escapeHtml(item.name)}</span>
-              <span>${val.trim() ? "Çevrildi" : "Bekliyor"}</span>
+              <span>${val.trim() ? "Translated" : "Pending"}</span>
             </div>
             <div class="source-text">${escapeHtml(item.text)}</div>
             <input
               type="text"
               value="${escapeAttr(val)}"
-              placeholder="Çeviriyi buraya yaz..."
+              placeholder="Enter translation..."
               oninput="onTranslateInput('${escapeAttr(item.name)}', this.value)"
             />
             ${warn ? `<div class="warn">${escapeHtml(warn)}</div>` : ""}
@@ -381,7 +381,7 @@
       const out = document.getElementById("outputXml");
       out.select();
       navigator.clipboard?.writeText(out.value).catch(() => {});
-      document.getElementById("statusText").textContent = "XML çıktısı panoya kopyalandı.";
+      document.getElementById("statusText").textContent = "XML output copied to clipboard.";
     }
 
     function downloadOutput() {

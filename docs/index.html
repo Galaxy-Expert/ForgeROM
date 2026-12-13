@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ForgeROM Translation Test</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #ffffff;
+      color: #111111;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+    }
+    .sub {
+      margin: 0 0 18px;
+      color: #555555;
+      font-size: 14px;
+    }
+    .box {
+      border: 1px solid #d8d8d8;
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 16px;
+      background: #ffffff;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: #333333;
+    }
+    input[type="text"], textarea, select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #bbbbbb;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #111111;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    textarea.mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      min-height: 180px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    button {
+      padding: 8px 14px;
+      border: 1px solid #222222;
+      border-radius: 6px;
+      background: #111111;
+      color: #ffffff;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #ffffff;
+      color: #111111;
+    }
+    .status {
+      font-size: 13px;
+      color: #333333;
+      margin-top: 8px;
+    }
+    .string-item {
+      border: 1px solid #e2e2e2;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: #ffffff;
+    }
+    .string-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: #666666;
+      margin-bottom: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .source-text {
+      font-size: 14px;
+      color: #111111;
+      background: #fafafa;
+      border: 1px solid #eeeeee;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      white-space: pre-wrap;
+    }
+    .warn {
+      font-size: 12px;
+      color: #9a3412;
+      margin-top: 4px;
+    }
+    .meta-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #d0d0d0;
+      font-size: 12px;
+      color: #333333;
+      background: #fafafa;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ForgeROM Çeviri Test Sayfası</h1>
+    <p class="sub">Güncel <code>strings.xml</code> dosyasını çekip dil ayarlarını seçebilir ve XML çıktısı alabilirsin.</p>
+
+    <div class="box">
+      <div class="grid">
+        <div>
+          <label for="repoInput">GitHub Repo (kullanıcı/repo)</label>
+          <input id="repoInput" type="text" value="Galaxy-Expert/ForgeROM" />
+        </div>
+        <div>
+          <label for="branchInput">Dal (Branch)</label>
+          <input id="branchInput" type="text" value="main" />
+        </div>
+        <div>
+          <label for="sourceLang">Kaynak Dil</label>
+          <input id="sourceLang" type="text" value="English (en)" />
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top: 12px;">
+        <div>
+          <label for="targetCode">Hedef Dil Kodu (ör. es, de, pt-rBR)</label>
+          <input id="targetCode" type="text" value="es" oninput="updateTargetPreview()" />
+        </div>
+        <div>
+          <label for="targetName">Hedef Dil Uzun Adı</label>
+          <input id="targetName" type="text" value="Español" oninput="updateTargetPreview()" />
+        </div>
+        <div>
+          <label>Hedef Dosya Yolu</label>
+          <div class="status" id="targetPathPreview" style="margin-top: 6px; font-family: monospace;">
+            app/src/main/res/values-es/strings.xml
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button onclick="loadFromGitHub()">Güncel strings.xml Çek</button>
+        <button class="secondary" onclick="toggleManualXml()">XML Elle Yapıştır</button>
+        <span class="meta-pill" id="statsBadge">0 / 0 çevrildi</span>
+      </div>
+
+      <div id="manualBox" style="display: none; margin-top: 12px;">
+        <label for="manualXml">Kaynak strings.xml İçeriği</label>
+        <textarea id="manualXml" class="mono" placeholder="<resources>...</resources>"></textarea>
+        <div class="row">
+          <button onclick="parseXmlText(document.getElementById('manualXml').value, 'Manuel XML')">Bu XML'i Yükle</button>
+        </div>
+      </div>
+
+      <div class="status" id="statusText">Hazır.</div>
+    </div>
+
+    <div class="box">
+      <div class="row" style="margin-top: 0; margin-bottom: 12px;">
+        <input id="filterInput" type="text" placeholder="Anahtar veya İngilizce metin ara..." oninput="renderList()" style="max-width: 340px;" />
+        <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400;">
+          <input id="onlyUntranslated" type="checkbox" onchange="renderList()" />
+          Sadece çevrilmemişleri göster
+        </label>
+      </div>
+      <div id="entriesContainer"></div>
+    </div>
+
+    <div class="box">
+      <label for="outputXml">Üretilen strings.xml Çıktısı</label>
+      <textarea id="outputXml" class="mono" readonly></textarea>
+      <div class="row">
+        <button onclick="buildOutputXml()">XML Oluştur</button>
+        <button class="secondary" onclick="copyOutput()">Kopyala</button>
+        <button class="secondary" onclick="downloadOutput()">strings.xml İndir</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let sourceStrings = [];
+    let translations = {};
+
+    function sanitizeTargetFolder(code) {
+      const clean = (code || "").trim().replace(/[^A-Za-z0-9+_-]/g, "");
+      if (!clean) return "values-xx";
+      return clean.startsWith("values-") ? clean : "values-" + clean;
+    }
+
+    function updateTargetPreview() {
+      const folder = sanitizeTargetFolder(document.getElementById("targetCode").value);
+      const langName = document.getElementById("targetName").value.trim();
+      document.getElementById("targetPathPreview").textContent =
+        `app/src/main/res/${folder}/strings.xml` + (langName ? ` (${langName})` : "");
+      updateStats();
+    }
+
+    function toggleManualXml() {
+      const el = document.getElementById("manualBox");
+      el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
+    async function loadFromGitHub() {
+      const repo = document.getElementById("repoInput").value.trim();
+      const branch = document.getElementById("branchInput").value.trim() || "main";
+      const statusEl = document.getElementById("statusText");
+      if (!repo) return;
+
+      const url = `https://raw.githubusercontent.com/${repo}/${branch}/app/src/main/res/values/strings.xml`;
+      statusEl.textContent = `Çekiliyor: ${url}`;
+
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const xml = await res.text();
+        parseXmlText(xml, `GitHub (${repo}@${branch})`);
+      } catch (err) {
+        statusEl.textContent = `Otomatik çekilemedi (${err.message}). "XML Elle Yapıştır" ile deneyebilirsin.`;
+      }
+    }
+
+    function parseXmlText(xmlText, sourceLabel) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, "application/xml");
+      const parseErr = doc.querySelector("parsererror");
+      if (parseErr) {
+        document.getElementById("statusText").textContent = "XML ayrıştırma hatası: geçerli bir strings.xml değil.";
+        return;
+      }
+
+      const nodes = Array.from(doc.querySelectorAll("resources > string"));
+      const parsed = [];
+      for (const node of nodes) {
+        const name = node.getAttribute("name");
+        const translatable = node.getAttribute("translatable");
+        if (!name || translatable === "false") continue;
+        parsed.push({
+          name,
+          text: node.textContent || ""
+        });
+      }
+
+      sourceStrings = parsed;
+      document.getElementById("statusText").textContent =
+        `${sourceLabel} kaynağından ${sourceStrings.length} çevrilebilir dizgi yüklendi.`;
+      renderList();
+      buildOutputXml();
+    }
+
+    function checkPlaceholders(srcText, trText) {
+      if (!trText || !trText.trim()) return "";
+      const srcArgs = (srcText.match(/%\d+\$[sdf]/g) || []).sort().join(",");
+      const trArgs = (trText.match(/%\d+\$[sdf]/g) || []).sort().join(",");
+      const warnings = [];
+      if (srcArgs !== trArgs) {
+        warnings.push(`Yer tutucu uyuşmazlığı (kaynak: ${srcArgs || "yok"}, çeviri: ${trArgs || "yok"})`);
+      }
+      const hasArgs = /%\d+\$[sdf]/.test(trText);
+      const stripped = trText.replace(/%\d+\$[sdf]|%%/g, "");
+      if (hasArgs && /%/.test(stripped)) {
+        warnings.push("Yer tutucu olan metinde tek % var; sabit yüzde için %% kullan.");
+      }
+      return warnings.join(" · ");
+    }
+
+    function formatAndroidValue(raw) {
+      let val = raw.trim();
+      if (!val.startsWith('"')) {
+        val = val.replace(/(?<!\\)'/g, "\\'");
+      }
+      if (/^[?@]/.test(val)) {
+        val = "\\" + val;
+      }
+      return val
+        .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function updateStats() {
+      const done = sourceStrings.filter(item => (translations[item.name] || "").trim().length > 0).length;
+      document.getElementById("statsBadge").textContent = `${done} / ${sourceStrings.length} çevrildi`;
+    }
+
+    function renderList() {
+      const container = document.getElementById("entriesContainer");
+      const query = document.getElementById("filterInput").value.trim().toLowerCase();
+      const onlyUntranslated = document.getElementById("onlyUntranslated").checked;
+
+      const filtered = sourceStrings.filter(item => {
+        const cur = (translations[item.name] || "").trim();
+        if (onlyUntranslated && cur.length > 0) return false;
+        if (!query) return true;
+        return item.name.toLowerCase().includes(query) || item.text.toLowerCase().includes(query);
+      });
+
+      if (!sourceStrings.length) {
+        container.innerHTML = `<p class="sub">Henüz dizgi yüklenmedi. Yukarıdan "Güncel strings.xml Çek" butonuna bas.</p>`;
+        updateStats();
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => {
+        const val = translations[item.name] || "";
+        const warn = checkPlaceholders(item.text, val);
+        return `
+          <div class="string-item">
+            <div class="string-head">
+              <span>${escapeHtml(item.name)}</span>
+              <span>${val.trim() ? "Çevrildi" : "Bekliyor"}</span>
+            </div>
+            <div class="source-text">${escapeHtml(item.text)}</div>
+            <input
+              type="text"
+              value="${escapeAttr(val)}"
+              placeholder="Çeviriyi buraya yaz..."
+              oninput="onTranslateInput('${escapeAttr(item.name)}', this.value)"
+            />
+            ${warn ? `<div class="warn">${escapeHtml(warn)}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      updateStats();
+    }
+
+    function onTranslateInput(name, value) {
+      translations[name] = value;
+      updateStats();
+      buildOutputXml();
+    }
+
+    function buildOutputXml() {
+      const langName = document.getElementById("targetName").value.trim();
+      const code = document.getElementById("targetCode").value.trim() || "xx";
+      const lines = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        `<!-- ForgeROM translation (${escapeHtml(langName || code)}) -->`,
+        "<resources>"
+      ];
+
+      for (const item of sourceStrings) {
+        const rawTr = (translations[item.name] || "").trim();
+        if (!rawTr) continue;
+        lines.push(`    <string name="${escapeAttr(item.name)}">${formatAndroidValue(rawTr)}</string>`);
+      }
+
+      lines.push("</resources>");
+      document.getElementById("outputXml").value = lines.join("\n");
+    }
+
+    function copyOutput() {
+      const out = document.getElementById("outputXml");
+      out.select();
+      navigator.clipboard?.writeText(out.value).catch(() => {});
+      document.getElementById("statusText").textContent = "XML çıktısı panoya kopyalandı.";
+    }
+
+    function downloadOutput() {
+      buildOutputXml();
+      const xml = document.getElementById("outputXml").value;
+      const blob = new Blob([xml], { type: "application/xml;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "strings.xml";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    updateTargetPreview();
+    loadFromGitHub();
+  </script>
+</body>
+</html>

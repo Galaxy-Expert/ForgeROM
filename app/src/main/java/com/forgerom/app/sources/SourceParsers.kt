@@ -1,7 +1,9 @@
 package com.forgerom.app.sources
 
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 /** Pure parsing helpers (no Android classes), so they can be unit tested on a normal JVM. */
@@ -35,6 +37,7 @@ object SourceParsers {
         when (branch.substringBefore('.').toIntOrNull()) {
             14 -> "7.1"; 15 -> "8.1"; 16 -> "9"; 17 -> "10"; 18 -> "11"
             19 -> "12"; 20 -> "13"; 21 -> "14"; 22 -> "15"; 23 -> "16"
+            24 -> "17"
             else -> null
         }
 
@@ -108,6 +111,62 @@ object SourceParsers {
         }
         return best
     }
+
+    // ---- Evolution X / PixelOS OTA JSON ----
+
+    class OtaRomInfo(
+        val version: String?,
+        val androidVersion: String?,
+        val lastBuild: String?,
+        val downloadUrl: String?,
+        val fileName: String?,
+        val sizeBytes: Long?,
+        val sha256: String?
+    )
+
+    /** Parses Evolution X OTA JSON (`{"response":[{filename, download, timestamp, size, sha256, version, android_version}]}`). */
+    fun parseEvolutionX(json: String): OtaRomInfo? {
+        val arr = JSONObject(json).optJSONArray("response") ?: return null
+        if (arr.length() == 0) return null
+        var bestObj: JSONObject? = null
+        var bestTs = -1L
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val ts = o.optLong("timestamp", 0L)
+            if (bestObj == null || ts > bestTs) {
+                bestObj = o
+                bestTs = ts
+            }
+        }
+        val o = bestObj ?: return null
+        val url = o.optString("download").takeIf { it.startsWith("https://") }
+        val fileName = o.optString("filename").ifBlank { null }
+        val size = o.optLong("size", -1L).takeIf { it > 0 }
+        val sha = o.optString("sha256").takeIf { it.length == 64 }
+        val ver = o.optString("version").ifBlank { null }
+        val androidVer = o.optString("android_version").ifBlank { null }
+        val date = if (bestTs > 0) epochToIsoDate(bestTs) else null
+        return OtaRomInfo(ver, androidVer, date, url, fileName, size, sha)
+    }
+
+    /** Parses PixelOS official_devices JSON (`{filename, url, datetime, size, id (sha256), version}`). */
+    fun parsePixelOs(json: String): OtaRomInfo? {
+        val root = JSONObject(json)
+        val o = root.optJSONArray("response")?.optJSONObject(0) ?: root
+        val url = (o.optString("url").ifBlank { o.optString("download") }).takeIf { it.startsWith("https://") }
+        val fileName = o.optString("filename").ifBlank { null }
+        if (url == null && fileName == null) return null
+        val size = o.optLong("size", -1L).takeIf { it > 0 }
+        val rawHash = o.optString("sha256").ifBlank { o.optString("id") }
+        val sha = rawHash.takeIf { it.length == 64 }
+        val ts = o.optLong("datetime", o.optLong("timestamp", 0L))
+        val date = if (ts > 0) epochToIsoDate(ts) else null
+        val ver = o.optString("version").ifBlank { null }
+        return OtaRomInfo(ver, ver ?: "15", date, url, fileName, size, sha)
+    }
+
+    private fun epochToIsoDate(epochSeconds: Long): String =
+        Instant.ofEpochSecond(epochSeconds).atZone(ZoneOffset.UTC).toLocalDate().toString()
 
     // ---- App versions ----
 

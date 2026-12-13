@@ -26,9 +26,11 @@ data class FreeResult(
 )
 
 /**
- * Free, key-less sources queried by device codename:
+ * Official, key-less sources queried by device codename:
  *  - LineageOS wiki device data (official ROM, supported models, "is_unlockable" flag) + download API (direct file)
  *  - crDroid download list (official ROM)
+ *  - Evolution X official OTA repository (official ROM + direct download link)
+ *  - PixelOS official devices repository (official ROM + direct download link)
  *  - OrangeFox public API (official recovery)
  *  - TWRP download page (official recovery)
  * Every source is best-effort: if one fails or the device is unknown there, it is simply skipped.
@@ -45,25 +47,32 @@ class FreeSources(private val client: OkHttpClient) {
         reached = false
         val lineage = async(Dispatchers.IO) { runCatching { lineage(code, device.model) }.getOrNull() }
         val crdroid = async(Dispatchers.IO) { runCatching { crDroid(code) }.getOrNull() }
+        val evox = async(Dispatchers.IO) { runCatching { evolutionX(code) }.getOrNull() }
+        val pixelos = async(Dispatchers.IO) { runCatching { pixelOs(code) }.getOrNull() }
         val fox = async(Dispatchers.IO) { runCatching { orangeFox(code) }.getOrNull() }
         val twrp = async(Dispatchers.IO) { runCatching { twrp(code) }.getOrNull() }
 
         val l = lineage.await()
         val c = crdroid.await()
+        val e = evox.await()
+        val p = pixelos.await()
         val f = fox.await()
         val t = twrp.await()
 
+        val roms = listOfNotNull(l?.rom, c, e, p)
+        val recoveries = listOfNotNull(f, t)
+
         // LineageOS data can say "not unlockable"; otherwise any official project supporting the device is a good sign.
         val bootloader = l?.bootloader
-            ?: if (c != null || f != null || t != null) {
+            ?: if (roms.isNotEmpty() || recoveries.isNotEmpty()) {
                 BootloaderInfo(BootloaderStatus.UNLOCKABLE, UiText.res(R.string.bl_projects_ok))
             } else null
 
         FreeResult(
             marketingName = l?.marketingName,
             bootloader = bootloader,
-            roms = listOfNotNull(l?.rom, c),
-            recoveries = listOfNotNull(f, t),
+            roms = roms,
+            recoveries = recoveries,
             warnings = l?.warnings.orEmpty(),
             reachable = reached
         )
@@ -148,6 +157,40 @@ class FreeSources(private val client: OkHttpClient) {
         )
     }
 
+    // ───────── Evolution X ─────────
+
+    private fun evolutionX(code: String): RomItem? {
+        val lc = code.lowercase()
+        val json = getText("$EVOX_OTA/$lc.json") ?: return null
+        val info = SourceParsers.parseEvolutionX(json) ?: return null
+        val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now())
+        return RomItem(
+            name = if (info.version != null) "Evolution X ${info.version}" else "Evolution X",
+            androidVersion = info.androidVersion,
+            status = if (stale) "abandoned" else "official",
+            url = "https://evolution-x.org/devices/$lc",
+            notes = UiText.res(R.string.note_evolutionx, info.lastBuild ?: "?"),
+            download = info.downloadUrl?.let { DownloadInfo(it, info.fileName ?: "evolutionx-$lc.zip", info.sizeBytes, info.sha256) }
+        )
+    }
+
+    // ───────── PixelOS ─────────
+
+    private fun pixelOs(code: String): RomItem? {
+        val lc = code.lowercase()
+        val json = getText("$PIXELOS_OTA/$lc.json") ?: return null
+        val info = SourceParsers.parsePixelOs(json) ?: return null
+        val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now())
+        return RomItem(
+            name = "PixelOS",
+            androidVersion = info.androidVersion,
+            status = if (stale) "abandoned" else "official",
+            url = "https://pixelos.net/download/$lc",
+            notes = UiText.res(R.string.note_pixelos, info.lastBuild ?: "?"),
+            download = info.downloadUrl?.let { DownloadInfo(it, info.fileName ?: "pixelos-$lc.zip", info.sizeBytes, info.sha256) }
+        )
+    }
+
     // ───────── OrangeFox ─────────
 
     private fun orangeFox(code: String): RecoveryItem? {
@@ -187,5 +230,7 @@ class FreeSources(private val client: OkHttpClient) {
     private companion object {
         val CODENAME = Regex("^[A-Za-z0-9_+.-]{1,40}$")
         const val LINEAGE_DATA = "https://raw.githubusercontent.com/LineageOS/lineage_wiki/HEAD/_data/devices"
+        const val EVOX_OTA = "https://raw.githubusercontent.com/Evolution-X/OTA/vic/builds"
+        const val PIXELOS_OTA = "https://raw.githubusercontent.com/PixelOS-AOSP/official_devices/fifteen/API/devices"
     }
 }

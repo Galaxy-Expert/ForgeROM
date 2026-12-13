@@ -36,7 +36,7 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
     }
     label {
@@ -131,7 +131,7 @@
 <body>
   <div class="wrap">
     <h1>ForgeROM Translation Tool</h1>
-    <p class="sub">Fetch the latest <code>strings.xml</code>, configure source and target language settings, and export valid Android XML.</p>
+    <p class="sub">Fetch the latest <code>strings.xml</code> from <code>main</code>, pick a target language from the list, and export valid Android XML.</p>
 
     <div class="box">
       <div class="grid">
@@ -140,29 +140,42 @@
           <input id="repoInput" type="text" value="Galaxy-Expert/ForgeROM" />
         </div>
         <div>
-          <label for="branchInput">Branch</label>
-          <input id="branchInput" type="text" value="main" />
+          <label for="sourceLangSelect">Source Language</label>
+          <select id="sourceLangSelect">
+            <option value="en" selected>English (en)</option>
+          </select>
         </div>
         <div>
-          <label for="sourceLang">Source Language</label>
-          <input id="sourceLang" type="text" value="English (en)" />
+          <label for="targetLangSelect">Target Language</label>
+          <select id="targetLangSelect" onchange="onTargetLangChange()">
+            <option value="es|Spanish" selected>Spanish (es)</option>
+            <option value="de|German">German (de)</option>
+            <option value="fr|French">French (fr)</option>
+            <option value="it|Italian">Italian (it)</option>
+            <option value="pt-rBR|Portuguese (Brazil)">Portuguese, Brazil (pt-rBR)</option>
+            <option value="pt|Portuguese">Portuguese (pt)</option>
+            <option value="ru|Russian">Russian (ru)</option>
+            <option value="ar|Arabic">Arabic (ar)</option>
+            <option value="ja|Japanese">Japanese (ja)</option>
+            <option value="ko|Korean">Korean (ko)</option>
+            <option value="zh-rCN|Chinese (Simplified)">Chinese, Simplified (zh-rCN)</option>
+            <option value="zh-rTW|Chinese (Traditional)">Chinese, Traditional (zh-rTW)</option>
+            <option value="uk|Ukrainian">Ukrainian (uk)</option>
+            <option value="pl|Polish">Polish (pl)</option>
+            <option value="nl|Dutch">Dutch (nl)</option>
+            <option value="sv|Swedish">Swedish (sv)</option>
+            <option value="id|Indonesian">Indonesian (id)</option>
+            <option value="hi|Hindi">Hindi (hi)</option>
+            <option value="fa|Persian">Persian (fa)</option>
+            <option value="tr|Turkish">Turkish (tr)</option>
+          </select>
         </div>
       </div>
 
-      <div class="grid" style="margin-top: 12px;">
-        <div>
-          <label for="targetCode">Target Language Code (e.g. es, de, pt-rBR)</label>
-          <input id="targetCode" type="text" value="es" oninput="updateTargetPreview()" />
-        </div>
-        <div>
-          <label for="targetName">Target Language Name</label>
-          <input id="targetName" type="text" value="Spanish" oninput="updateTargetPreview()" />
-        </div>
-        <div>
-          <label>Target Resource Path</label>
-          <div class="status" id="targetPathPreview" style="margin-top: 6px; font-family: monospace;">
-            app/src/main/res/values-es/strings.xml
-          </div>
+      <div style="margin-top: 10px;">
+        <label>Target Resource Path (Branch: <code>main</code>)</label>
+        <div class="status" id="targetPathPreview" style="margin-top: 4px; font-family: monospace;">
+          app/src/main/res/values-es/strings.xml
         </div>
       </div>
 
@@ -206,20 +219,25 @@
   </div>
 
   <script>
+    const BRANCH = "main";
     let sourceStrings = [];
     let translations = {};
 
-    function sanitizeTargetFolder(code) {
-      const clean = (code || "").trim().replace(/[^A-Za-z0-9+_-]/g, "");
-      if (!clean) return "values-xx";
-      return clean.startsWith("values-") ? clean : "values-" + clean;
+    function getSelectedTarget() {
+      const raw = document.getElementById("targetLangSelect").value || "es|Spanish";
+      const [code, name] = raw.split("|");
+      return { code: code || "es", name: name || code || "Spanish" };
+    }
+
+    function onTargetLangChange() {
+      updateTargetPreview();
+      buildOutputXml();
     }
 
     function updateTargetPreview() {
-      const folder = sanitizeTargetFolder(document.getElementById("targetCode").value);
-      const langName = document.getElementById("targetName").value.trim();
+      const { code, name } = getSelectedTarget();
       document.getElementById("targetPathPreview").textContent =
-        `app/src/main/res/${folder}/strings.xml` + (langName ? ` (${langName})` : "");
+        `app/src/main/res/values-${code}/strings.xml (${name})`;
       updateStats();
     }
 
@@ -230,18 +248,17 @@
 
     async function loadFromGitHub() {
       const repo = document.getElementById("repoInput").value.trim();
-      const branch = document.getElementById("branchInput").value.trim() || "main";
       const statusEl = document.getElementById("statusText");
       if (!repo) return;
 
-      const url = `https://raw.githubusercontent.com/${repo}/${branch}/app/src/main/res/values/strings.xml`;
-      statusEl.textContent = `Fetching: ${url}`;
+      const url = `https://raw.githubusercontent.com/${repo}/${BRANCH}/app/src/main/res/values/strings.xml`;
+      statusEl.textContent = `Fetching from ${BRANCH}: ${url}`;
 
       try {
         const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const xml = await res.text();
-        parseXmlText(xml, `GitHub (${repo}@${branch})`);
+        parseXmlText(xml, `GitHub (${repo}@${BRANCH})`);
       } catch (err) {
         statusEl.textContent = `Could not fetch automatically (${err.message}). Try "Paste XML Manually".`;
       }
@@ -359,11 +376,10 @@
     }
 
     function buildOutputXml() {
-      const langName = document.getElementById("targetName").value.trim();
-      const code = document.getElementById("targetCode").value.trim() || "xx";
+      const { code, name } = getSelectedTarget();
       const lines = [
         '<?xml version="1.0" encoding="utf-8"?>',
-        `<!-- ForgeROM translation (${escapeHtml(langName || code)}) -->`,
+        `<!-- ForgeROM translation (${escapeHtml(name)} / ${escapeHtml(code)}) -->`,
         "<resources>"
       ];
 

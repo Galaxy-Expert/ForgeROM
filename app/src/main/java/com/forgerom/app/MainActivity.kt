@@ -26,9 +26,7 @@ class MainActivity : AppCompatActivity() {
                 ForgeRomApp(
                     state = state,
                     a = Actions(
-                        onApiKeyChange = vm::setApiKey,
                         onSearch = vm::search,
-                        onSearchAi = vm::searchAi,
                         onOpenPicker = vm::openPicker,
                         onClosePicker = vm::closePicker,
                         onPickerQuery = vm::onPickerQuery,

@@ -1,5 +1,6 @@
 package com.forgerom.app.ui
 
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -12,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +70,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.forgerom.app.AppMode
@@ -79,7 +78,6 @@ import com.forgerom.app.ReportBuilder
 import com.forgerom.app.Screen
 import com.forgerom.app.UiState
 import com.forgerom.app.UpdateInfo
-import android.text.format.Formatter
 import com.forgerom.app.ai.BootloaderInfo
 import com.forgerom.app.ai.BootloaderStatus
 import com.forgerom.app.ai.DownloadInfo
@@ -90,13 +88,10 @@ import com.forgerom.app.device.CatalogEntry
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 /** All user actions in one place, so the screens stay easy to read. */
 class Actions(
-    val onApiKeyChange: (String) -> Unit,
     val onSearch: () -> Unit,
-    val onSearchAi: (String) -> Unit,
     val onOpenPicker: () -> Unit,
     val onClosePicker: () -> Unit,
     val onPickerQuery: (String) -> Unit,
@@ -119,8 +114,6 @@ class Actions(
     val onCloseDetails: () -> Unit,
     val onRefreshDetails: () -> Unit
 )
-
-private const val CONSOLE_URL = "https://aistudio.google.com/app/apikey"
 
 @Composable
 fun ForgeRomApp(state: UiState, a: Actions) {
@@ -156,9 +149,6 @@ fun ForgeRomApp(state: UiState, a: Actions) {
 
 @Composable
 private fun MainScreen(state: UiState, a: Actions) {
-    // English name of the UI language, so the AI writes its notes in the same language.
-    val language = LocalConfiguration.current.locales[0].getDisplayLanguage(Locale.ENGLISH)
-
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { inner ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
@@ -198,7 +188,7 @@ private fun MainScreen(state: UiState, a: Actions) {
             if (state.searching) {
                 item {
                     Box(Modifier.h()) {
-                        SearchingCard(listOf(R.string.free_step_1, R.string.free_step_2, R.string.free_step_3))
+                        SearchingCard(listOf(R.string.free_step_1, R.string.free_step_2, R.string.free_step_3, R.string.free_step_4))
                     }
                 }
             }
@@ -245,16 +235,6 @@ private fun MainScreen(state: UiState, a: Actions) {
                 }
             }
 
-            if (state.aiSearching) {
-                item {
-                    Box(Modifier.h()) {
-                        SearchingCard(listOf(R.string.search_step_1, R.string.search_step_2, R.string.search_step_3, R.string.search_step_4))
-                    }
-                }
-            }
-            if (state.result?.bootloader?.status != BootloaderStatus.LOCKED) {
-                item { Box(Modifier.h()) { AiCard(state, a.onApiKeyChange) { a.onSearchAi(language) } } }
-            }
             item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
         }
     }
@@ -366,72 +346,10 @@ private fun DeviceCard(
 }
 
 @Composable
-private fun AiCard(state: UiState, onApiKeyChange: (String) -> Unit, onSearchAi: () -> Unit) {
-    val apiKey = state.apiKey
-    val uriHandler = LocalUriHandler.current
-    var expanded by remember { mutableStateOf(apiKey.isBlank()) }
-    var guide by remember { mutableStateOf(false) }
-    Card(
-        shape = CardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth().animateContentSize()
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.ai_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.ai_desc), style = MaterialTheme.typography.bodySmall)
-
-            if (expanded || apiKey.isBlank()) {
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = onApiKeyChange,
-                    label = { Text(stringResource(R.string.api_key_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.api_key_local_note), style = MaterialTheme.typography.bodySmall)
-                if (apiKey.isNotBlank()) TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.api_key_done)) }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.api_key_saved), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.api_key_change)) }
-                }
-            }
-
-            TextButton(onClick = { guide = !guide }) {
-                Text((if (guide) "▾ " else "▸ ") + stringResource(R.string.api_guide_toggle))
-            }
-            if (guide) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.api_guide_step1), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.api_guide_step2), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.api_guide_step3), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.api_guide_step4), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.api_guide_cost), style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(onClick = { runCatching { uriHandler.openUri(CONSOLE_URL) } }) {
-                        Text(stringResource(R.string.api_guide_open))
-                    }
-                }
-            }
-
-            Button(
-                onClick = onSearchAi,
-                enabled = apiKey.isNotBlank() && !state.aiSearching && state.activeDevice != null,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(if (state.aiSearching) R.string.ai_button_busy else R.string.ai_button))
-            }
-        }
-    }
-}
-
-@Composable
 private fun SearchingCard(steps: List<Int>) {
     var step by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        while (true) { delay(3500); step = (step + 1) % steps.size }
+        while (true) { delay(3000); step = (step + 1) % steps.size }
     }
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         initialValue = 0.55f, targetValue = 1f,
@@ -703,7 +621,7 @@ private fun PickerScreen(state: UiState, a: Actions) {
     }
 }
 
-/** Resolves a [UiText] to a string (translated resource or raw AI text). */
+/** Resolves a [UiText] to a string (translated resource or raw text). */
 @Composable
 internal fun UiText.asString(): String {
     val context = LocalContext.current

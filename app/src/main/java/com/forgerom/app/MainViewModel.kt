@@ -8,10 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.forgerom.app.ai.BootloaderInfo
 import com.forgerom.app.ai.BootloaderStatus
 import com.forgerom.app.ai.DownloadInfo
-import com.forgerom.app.ai.RomFinder
 import com.forgerom.app.ai.RomSearchResult
 import com.forgerom.app.ai.UiText
-import com.forgerom.app.ai.UserFacingException
 import com.forgerom.app.device.BootloaderPolicy
 import com.forgerom.app.device.CatalogEntry
 import com.forgerom.app.device.DeviceCatalog
@@ -51,9 +49,7 @@ data class UiState(
     val detectedName: String? = null,
     val resolvingName: Boolean = true,
     val manual: CatalogEntry? = null,          // manually selected device (replaces the detected one)
-    val apiKey: String = "",
     val searching: Boolean = false,
-    val aiSearching: Boolean = false,
     val result: RomSearchResult? = null,
     val cachedAt: Long? = null,                // set while the shown result comes from the cache
     val update: UpdateInfo? = null,            // a newer ForgeROM release exists
@@ -91,11 +87,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("forgerom", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS) // AI web search can take a while
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             // OrangeFox asks API clients to send a custom user agent.
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "ForgeROM/0.1 (Android)").build())
+            chain.proceed(chain.request().newBuilder().header("User-Agent", "ForgeROM/0.8 (Android)").build())
         }
         .build()
     private val fastClient = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
@@ -108,13 +104,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: Exception) {
         "0"
     }
-    private val finder = RomFinder(client)
     private var pickerJob: Job? = null
 
     private val _state = MutableStateFlow(
         UiState(
             screen = if (prefs.getBoolean("onboarded", false)) Screen.MAIN else Screen.ONBOARDING,
-            apiKey = loadApiKey(),
             updateCheckEnabled = prefs.getBoolean("update_check", true),
             crash = CrashLogger.read(app)
         )
@@ -175,39 +169,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() = _state.update { it.copy(screen = Screen.SETTINGS) }
     fun closeSettings() = _state.update { it.copy(screen = Screen.MAIN) }
     fun dismissNotice() = _state.update { it.copy(notice = null) }
-
-    fun setApiKey(key: String) {
-        val clean = key.trim()
-        saveApiKey(clean)
-        _state.update { it.copy(apiKey = clean) }
-    }
-
-    // ---- API key storage: encrypted with the Android Keystore ----
-
-    private fun loadApiKey(): String {
-        val encrypted = prefs.getString("api_key_enc", null)
-        if (encrypted != null) return SecureStore.decrypt(encrypted).orEmpty()
-
-        // Keys saved in plain text by 0.1 / 0.2 are migrated (encrypted, then the plain copy is removed).
-        val legacy = prefs.getString("api_key", null)
-        if (!legacy.isNullOrBlank()) {
-            saveApiKey(legacy)
-            return legacy
-        }
-        return ""
-    }
-
-    private fun saveApiKey(key: String) {
-        val editor = prefs.edit().remove("api_key")
-        try {
-            if (key.isBlank()) editor.remove("api_key_enc")
-            else editor.putString("api_key_enc", SecureStore.encrypt(key))
-        } catch (e: Exception) {
-            // Keystore unavailable on this device: keep the key in memory only, never store it in plain text.
-            editor.remove("api_key_enc")
-        }
-        editor.apply()
-    }
 
     fun openGuide() = _state.update { it.copy(screen = Screen.GUIDE) }
     fun closeGuide() = _state.update { it.copy(screen = Screen.MAIN) }
@@ -334,7 +295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Search ----
 
-    /** Free search: LineageOS, crDroid, OrangeFox and TWRP by codename. No API key needed. Always goes online. */
+    /** Searches official ROM and recovery sources by codename. Always goes online. */
     fun search() {
         val s = _state.value
         val device = s.activeDevice ?: return
@@ -389,65 +350,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-    }
-
-    /**
-     * Optional AI deep search (needs the user's own API key). Results are merged into the free results.
-     * [language] is the English name of the UI language (e.g. "Turkish"); the AI writes its notes in it.
-     */
-    fun searchAi(language: String) {
-        val s = _state.value
-        val device = s.activeDevice ?: return
-        if (s.apiKey.isBlank()) {
-            _state.update { it.copy(error = UiError(R.string.err_no_api_key)) }
-            return
-        }
-        _state.update { it.copy(aiSearching = true, error = null) }
-        viewModelScope.launch {
-            try {
-                val ai = finder.find(s.apiKey, device, s.activeName, language)
-                val current = _state.value
-                val merged = merge(current.result, ai)
-                // Keep the original save date if the free part came from the cache, so old data is not "refreshed" by accident.
-                val savedAt = current.cachedAt ?: System.currentTimeMillis()
-                withContext(Dispatchers.IO) { cache.put(cacheKey(device), merged, savedAt) }
-                _state.update {
-                    it.copy(
-                        aiSearching = false,
-                        result = merged,
-                        detectedName = if (it.manual == null) it.detectedName ?: ai.marketingName else it.detectedName
-                    )
-                }
-            } catch (e: UserFacingException) {
-                _state.update { it.copy(aiSearching = false, error = UiError(e.res, e.detail)) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(aiSearching = false, error = UiError(R.string.err_generic, e.message ?: e.javaClass.simpleName))
-                }
-            }
-        }
-    }
-
-    /** Free results first, then AI-only extras. A "locked" verdict from either side wins. */
-    private fun merge(free: RomSearchResult?, ai: RomSearchResult): RomSearchResult {
-        if (free == null) return ai
-        val bl = when {
-            free.bootloader.status == BootloaderStatus.LOCKED -> free.bootloader
-            ai.bootloader.status == BootloaderStatus.LOCKED -> ai.bootloader
-            free.bootloader.status == BootloaderStatus.UNKNOWN -> ai.bootloader
-            else -> free.bootloader
-        }
-        if (bl.status == BootloaderStatus.LOCKED) {
-            return RomSearchResult(free.marketingName ?: ai.marketingName, bl, emptyList(), emptyList(), free.warnings)
-        }
-        val romUrls = free.roms.map { it.url }.toSet()
-        val recUrls = free.recoveries.map { it.url }.toSet()
-        return RomSearchResult(
-            marketingName = free.marketingName ?: ai.marketingName,
-            bootloader = bl,
-            roms = free.roms + ai.roms.filter { it.url !in romUrls },
-            recoveries = free.recoveries + ai.recoveries.filter { it.url !in recUrls },
-            warnings = free.warnings + ai.warnings
-        )
     }
 }

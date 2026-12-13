@@ -33,6 +33,7 @@ class SourceParsersTest {
 
     @Test
     fun lineageToAndroid_mapsKnownVersions() {
+        assertEquals("17", SourceParsers.lineageToAndroid("24.0"))
         assertEquals("15", SourceParsers.lineageToAndroid("22.2"))
         assertEquals("13", SourceParsers.lineageToAndroid("20"))
         assertEquals("10", SourceParsers.lineageToAndroid("17.1"))
@@ -102,6 +103,35 @@ class SourceParsersTest {
     fun parseLineageBuilds_returnsNullWithoutBuilds() {
         assertNull(SourceParsers.parseLineageBuilds("""{"response":[]}"""))
         assertNull(SourceParsers.parseLineageBuilds("""{"other":1}"""))
+    }
+
+    @Test
+    fun parseEvolutionX_extractsLatestRelease() {
+        val sha = "b".repeat(64)
+        val json = """
+            {"response":[
+              {"filename":"EvolutionX-15.0-20260501-r8q.zip","download":"https://sourceforge.net/projects/evolution-x/files/r8q/evox.zip","timestamp":1777593600,"size":2400000000,"sha256":"$sha","version":"10.5","android_version":"15"}
+            ]}
+        """.trimIndent()
+        val info = SourceParsers.parseEvolutionX(json)
+        assertNotNull(info)
+        assertEquals("10.5", info!!.version)
+        assertEquals("15", info.androidVersion)
+        assertEquals("2026-05-01", info.lastBuild)
+        assertEquals(sha, info.sha256)
+    }
+
+    @Test
+    fun parsePixelOs_extractsDeviceBuild() {
+        val sha = "c".repeat(64)
+        val json = """
+            {"filename":"PixelOS_r8q-15.0-20260610.zip","url":"https://sourceforge.net/projects/pixelos-releases/files/fifteen/r8q/PixelOS.zip","datetime":1781049600,"size":2200000000,"id":"$sha","version":"15"}
+        """.trimIndent()
+        val info = SourceParsers.parsePixelOs(json)
+        assertNotNull(info)
+        assertEquals("15", info!!.androidVersion)
+        assertEquals("2026-06-10", info.lastBuild)
+        assertEquals(sha, info.sha256)
     }
 
     @Test

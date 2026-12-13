@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="hero_tagline">Custom ROM kurulumunu kolaylaştırır</string>
     <string name="settings_title">Ayarlar</string>
@@ -179,4 +179,7 @@
     <string name="hint_oem_unsupported">Bu telefon OEM kilit açmayı desteklemediğini bildiriyor.</string>
     <string name="hint_bootloader_locked">Bootloader kilitli. Kilidi açmak tüm verileri siler.</string>
     <string name="hint_connection">Büyük indirmeleri Wi-Fi ile yapmak daha iyi.</string>
-</resources>
+<string name="free_step_4">TWRP kontrol ediliyor…</string>
+    <string name="note_evolutionx">Bu cihaz için resmi Evolution X sürümleri. Son derleme: %1$s.</string>
+    <string name="note_pixelos">Bu cihaz için resmi PixelOS sürümleri. Son derleme: %1$s.</string>
+    </resources>

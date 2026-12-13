@@ -7,7 +7,7 @@
 -->
 <resources>
     <string name="app_name" translatable="false">ForgeROM</string>
-    <string name="version_label" translatable="false">0.7 Beta</string>
+    <string name="version_label" translatable="false">0.8 Beta</string>
 
     <!-- Common -->
     <string name="hero_tagline">Custom ROM installation, made easier</string>
@@ -52,27 +52,9 @@
     <string name="device_change">Change device</string>
     <string name="device_use_detected">Use detected device</string>
 
-    <!-- API key -->
-    <string name="api_key_label">Google Gemini API key</string>
-    <string name="api_key_local_note">Your key is stored encrypted, only on this device.</string>
-    <string name="api_key_saved">API key saved ✓</string>
-    <string name="api_key_change">Change</string>
-    <string name="api_key_done">Done</string>
-    <string name="api_guide_toggle">How do I get an API key?</string>
-    <string name="api_guide_step1">1. Sign in with your Google account at aistudio.google.com.</string>
-    <string name="api_guide_step2">2. Tap Get API key in the menu (no billing account required for free tier).</string>
-    <string name="api_guide_step3">3. Tap Create API key and select or create a Google Cloud project.</string>
-    <string name="api_guide_step4">4. Copy the key (it starts with AIza) and paste it above.</string>
-    <string name="api_guide_cost">Google AI Studio offers a free tier within daily rate limits.</string>
-    <string name="api_guide_open">Open Google AI Studio</string>
-
     <!-- Search -->
     <string name="search_button">Find ROMs &amp; Recoveries</string>
     <string name="search_button_busy">Searching…</string>
-    <string name="search_step_1">Analyzing device info…</string>
-    <string name="search_step_2">Checking bootloader status…</string>
-    <string name="search_step_3">Scanning XDA and official sources…</string>
-    <string name="search_step_4">Verifying results…</string>
 
     <!-- Results -->
     <string name="section_roms">Custom ROMs</string>
@@ -101,31 +83,25 @@
     <string name="picker_empty">No results. Try a different spelling.</string>
 
     <!-- Errors -->
-    <string name="err_no_api_key">Enter an API key first.</string>
-    <string name="err_api">API error: %1$s</string>
-    <string name="err_no_result">The AI did not return a valid result. Please try again.</string>
     <string name="err_generic">Something went wrong: %1$s</string>
 
-    <!-- Free sources (no API key) -->
-    <string name="free_step_1">Checking LineageOS…</string>
-    <string name="free_step_2">Checking OrangeFox…</string>
-    <string name="free_step_3">Checking TWRP…</string>
+    <!-- Official sources (no API key) -->
+    <string name="free_step_1">Checking LineageOS &amp; crDroid…</string>
+    <string name="free_step_2">Checking Evolution X &amp; PixelOS…</string>
+    <string name="free_step_3">Checking OrangeFox…</string>
+    <string name="free_step_4">Checking TWRP…</string>
     <string name="note_lineage">Official LineageOS builds for %1$s. The wiki has the install guide and download links.</string>
+    <string name="note_evolutionx">Official Evolution X builds for this device. Last build: %1$s.</string>
+    <string name="note_pixelos">Official PixelOS builds for this device. Last build: %1$s.</string>
     <string name="note_orangefox">Official OrangeFox Recovery for %1$s: downloads, install guide and changelog.</string>
     <string name="note_twrp">Official TWRP downloads for this device.</string>
     <string name="bl_lineage_ok">LineageOS officially supports this device, so its bootloader can normally be unlocked. Check your exact variant, region and carrier.</string>
     <string name="bl_lineage_locked">The LineageOS wiki lists this device as not unlockable.</string>
-    <string name="bl_unknown_free">No free source has bootloader information for this device. AI deep search can check it.</string>
+    <string name="bl_unknown_free">No supported source lists bootloader details for this device yet.</string>
     <string name="warn_model_not_listed">Your model number (%1$s) is not in LineageOS\'s supported list for this codename. Your variant may not be supported.</string>
-    <string name="nothing_found">No free source lists this device. Try the AI deep search below, or select another model.</string>
+    <string name="nothing_found">No supported source lists this device yet. Try selecting another model or check the official project pages.</string>
 
-    <!-- AI deep search (optional) -->
-    <string name="ai_title">AI deep search (optional)</string>
-    <string name="ai_desc">Searches the web for unofficial ROMs and XDA threads and double-checks the bootloader status. Needs a free Google AI Studio API key. The search above is free and needs no key.</string>
-    <string name="ai_button">Search with AI</string>
-    <string name="ai_button_busy">Searching with AI…</string>
-
-    <!-- Saved results, offline, crDroid, reporting (0.4) -->
+    <!-- Saved results, offline, crDroid, reporting -->
     <string name="cache_note">Showing saved results from %1$s.</string>
     <string name="search_again">Search again</string>
     <string name="err_network">Could not reach the internet. Check your connection and try again.</string>
@@ -134,7 +110,7 @@
     <string name="report_button">Report a problem</string>
     <string name="report_note">Opens GitHub with your device details filled in. Nothing is sent until you submit it yourself.</string>
 
-    <!-- Updates, crash report, download, install checklist (0.5) -->
+    <!-- Updates, crash report, download, install checklist -->
     <string name="update_available">ForgeROM %1$s is available.</string>
     <string name="update_open">View release</string>
     <string name="update_later">Not now</string>
@@ -165,7 +141,7 @@
     <string name="guide_step_7">Flash the ROM exactly as the guide says. If a SHA-256 checksum is shown, verify the downloaded file against it first.</string>
     <string name="guide_step_8">The first boot can take several minutes. If the phone does not start, stay calm: go back to recovery and follow the troubleshooting section of the guide.</string>
 
-    <!-- Phone check (0.6) -->
+    <!-- Phone check -->
     <string name="details_button">Phone check</string>
     <string name="details_title">Phone check</string>
     <string name="details_intro">Reads a few settings from this phone to see whether it is ready. Nothing is changed and nothing is sent anywhere.</string>

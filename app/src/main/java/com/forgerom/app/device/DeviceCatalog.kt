@@ -59,7 +59,7 @@ class DeviceCatalog(
     suspend fun search(query: String, limit: Int = 40): List<CatalogEntry> =
         withContext(Dispatchers.Default) {
             val trimmed = query.trim().lowercase()
-            val tokens = trimmed.split(Regex("\s+")).filter { it.isNotBlank() }
+            val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
             if (tokens.isEmpty()) return@withContext emptyList()
             entries().asSequence()
                 .filter { e -> tokens.all { e.haystack.contains(it) } }

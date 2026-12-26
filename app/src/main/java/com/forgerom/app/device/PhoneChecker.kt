@@ -199,29 +199,31 @@ object PhoneChecker {
     }
 
     /** Reads a system property with a real bounded timeout so a stuck command can never hang the UI. */
-    private fun prop(key: String): String? = try {
-        val process = ProcessBuilder("/system/bin/getprop", key).redirectErrorStream(true).start()
-        val buf = StringBuilder()
-        val reader = Thread {
-            try {
-                process.inputStream.bufferedReader().use { r ->
-                    val text = r.readText()
-                    if (text.length <= 4096) buf.append(text)
+    private fun prop(key: String): String? {
+        return try {
+            val process = ProcessBuilder("/system/bin/getprop", key).redirectErrorStream(true).start()
+            val buf = StringBuilder()
+            val reader = Thread {
+                try {
+                    process.inputStream.bufferedReader().use { r ->
+                        val text = r.readText()
+                        if (text.length <= 4096) buf.append(text)
+                    }
+                } catch (_: IOException) {
                 }
-            } catch (_: IOException) {
             }
+            reader.isDaemon = true
+            reader.start()
+            val finished = process.waitFor(2, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                process.waitFor(1, TimeUnit.SECONDS)
+                return null
+            }
+            reader.join(500)
+            buf.toString().trim().ifBlank { null }
+        } catch (e: Exception) {
+            null
         }
-        reader.isDaemon = true
-        reader.start()
-        val finished = process.waitFor(2, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            process.waitFor(1, TimeUnit.SECONDS)
-            return null
-        }
-        reader.join(500)
-        buf.toString().trim().ifBlank { null }
-    } catch (e: Exception) {
-        null
     }
 }

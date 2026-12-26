@@ -87,36 +87,38 @@ object Downloader {
     fun start(context: Context, url: String, fileName: String): Boolean = enqueue(context, url, fileName) != null
 
     /** Queries the current status and byte progress of [downloadId], or null if missing. */
-    fun query(context: Context, downloadId: Long): DownloadSnapshot? = try {
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId)) ?: return null
-        cursor.use { c ->
-            if (!c.moveToFirst()) return null
-            val statusIdx = c.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            val dlIdx = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-            val totalIdx = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            val reasonIdx = c.getColumnIndex(DownloadManager.COLUMN_REASON)
-            val uriIdx = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+    fun query(context: Context, downloadId: Long): DownloadSnapshot? {
+        return try {
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId)) ?: return null
+            cursor.use { c ->
+                if (!c.moveToFirst()) return null
+                val statusIdx = c.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val dlIdx = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val totalIdx = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val reasonIdx = c.getColumnIndex(DownloadManager.COLUMN_REASON)
+                val uriIdx = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
 
-            val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else DownloadManager.STATUS_PENDING
-            val phase = when (rawStatus) {
-                DownloadManager.STATUS_PENDING -> DownloadPhase.PENDING
-                DownloadManager.STATUS_RUNNING -> DownloadPhase.RUNNING
-                DownloadManager.STATUS_PAUSED -> DownloadPhase.PAUSED
-                DownloadManager.STATUS_SUCCESSFUL -> DownloadPhase.SUCCESSFUL
-                DownloadManager.STATUS_FAILED -> DownloadPhase.FAILED
-                else -> DownloadPhase.PENDING
+                val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else DownloadManager.STATUS_PENDING
+                val phase = when (rawStatus) {
+                    DownloadManager.STATUS_PENDING -> DownloadPhase.PENDING
+                    DownloadManager.STATUS_RUNNING -> DownloadPhase.RUNNING
+                    DownloadManager.STATUS_PAUSED -> DownloadPhase.PAUSED
+                    DownloadManager.STATUS_SUCCESSFUL -> DownloadPhase.SUCCESSFUL
+                    DownloadManager.STATUS_FAILED -> DownloadPhase.FAILED
+                    else -> DownloadPhase.PENDING
+                }
+                DownloadSnapshot(
+                    phase = phase,
+                    downloadedBytes = if (dlIdx >= 0) c.getLong(dlIdx) else 0L,
+                    totalBytes = if (totalIdx >= 0) c.getLong(totalIdx) else -1L,
+                    reason = if (reasonIdx >= 0) c.getInt(reasonIdx) else 0,
+                    localUri = if (uriIdx >= 0) c.getString(uriIdx) else null
+                )
             }
-            DownloadSnapshot(
-                phase = phase,
-                downloadedBytes = if (dlIdx >= 0) c.getLong(dlIdx) else 0L,
-                totalBytes = if (totalIdx >= 0) c.getLong(totalIdx) else -1L,
-                reason = if (reasonIdx >= 0) c.getInt(reasonIdx) else 0,
-                localUri = if (uriIdx >= 0) c.getString(uriIdx) else null
-            )
+        } catch (e: Exception) {
+            null
         }
-    } catch (e: Exception) {
-        null
     }
 
     /** Streams SHA-256 for a file created by DownloadManager (works with Scoped Storage on API 29+). */

@@ -113,6 +113,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_updates">Check for updates</string>
     <string name="settings_updates_desc">Checks GitHub releases at most once a day.</string>
+    <string name="action_ok">OK</string>
     <string name="action_back">← Back</string>
     <string name="action_cancel">Cancel</string>
     <string name="bl_lineage_ok">According to the LineageOS wiki, the bootloader on this device can be unlocked.</string>

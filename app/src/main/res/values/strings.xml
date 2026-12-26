@@ -1,154 +1,175 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  ForgeROM - English (default) strings.
-  Translators: copy this file to values-<language code>/strings.xml and translate the text only.
-  Keep placeholders like %1$s and %2$d exactly as they are. Escape apostrophes as \'.
-  See TRANSLATING.md for the full steps.
--->
 <resources>
     <string name="app_name" translatable="false">ForgeROM</string>
-    <string name="version_label" translatable="false">0.8 Beta</string>
-
-    <!-- Common -->
-    <string name="hero_tagline">Custom ROM installation, made easier</string>
-    <string name="settings_title">Settings</string>
-    <string name="action_ok">OK</string>
-    <string name="action_back">← Back</string>
-    <string name="badge_mode_suggest">Suggestion mode</string>
+    <string name="version_label" translatable="false">v0.9.0-beta</string>
+    <string name="hero_tagline">Find official custom ROMs &amp; recoveries for your phone</string>
+    <string name="badge_mode_suggest">Suggest only</string>
     <string name="badge_mode_root">Root mode</string>
-
-    <!-- Onboarding -->
+    <string name="banner_suggest_title">Suggest-only mode</string>
+    <string name="banner_suggest_text">ForgeROM reads basic device info and searches official sources. It never changes your system.</string>
+    <string name="banner_root_title">Root mode active</string>
+    <string name="banner_root_text">Extra recovery tools are enabled: queue TWRP/OrangeFox OpenRecoveryScript installs (no automatic wipe), pick a local .zip, and reboot to recovery.</string>
     <string name="onb_title">Welcome to ForgeROM</string>
-    <string name="onb_subtitle">Find the right custom ROM and recovery for your phone.</string>
-    <string name="onb_warning">Flashing a custom ROM can erase your data and void your warranty. Always back up first.</string>
+    <string name="onb_subtitle">Search official custom ROM and recovery projects safely — then check if your phone is ready.</string>
+    <string name="onb_warning">Installing a custom ROM can wipe your data or brick your device if done incorrectly. Always back up first and verify your exact model number.</string>
     <string name="onb_continue">Continue</string>
-    <string name="onb_root_requesting">Waiting for superuser permission…</string>
-
-    <!-- Language and mode selection -->
+    <string name="onb_root_requesting">Waiting for root permission…</string>
     <string name="language_title">Language</string>
-    <string name="mode_title">Mode</string>
-    <string name="mode_suggest_title">Suggestion mode (no root)</string>
-    <string name="mode_suggest_desc">ForgeROM never changes anything on your device. It only finds ROMs and recoveries and shows you where to get them.</string>
-    <string name="mode_root_title">Root mode</string>
-    <string name="mode_root_desc">Asks for superuser (su) permission. In this version it only checks root access; automatic installation will come in a later version.</string>
-
-    <!-- Root status -->
-    <string name="root_granted">Root access granted ✓</string>
-    <string name="root_denied">Root access was not granted, or this device is not rooted. Staying in suggestion mode.</string>
-    <string name="root_recheck">Check root access again</string>
-
-    <!-- Main screen banners -->
-    <string name="banner_suggest_title">Suggestion mode</string>
-    <string name="banner_suggest_text">ForgeROM makes no changes to your device. Back up your data and verify every step at its source before installing anything.</string>
-    <string name="banner_root_title">Root mode</string>
-    <string name="banner_root_text">Superuser access is granted. This version only checks root access, so results are the same as in suggestion mode. Back up your data and verify every step at its source.</string>
-
-    <!-- Device card -->
-    <string name="device_label_auto">DEVICE · AUTO-DETECTED</string>
-    <string name="device_label_manual">DEVICE · SELECTED MANUALLY</string>
+    <string name="mode_title">How should ForgeROM run?</string>
+    <string name="mode_suggest_title">Suggest only (no root)</string>
+    <string name="mode_suggest_desc">Safest option. Finds official ROMs, recoveries, and downloads files to your Downloads folder.</string>
+    <string name="mode_root_title">Root mode (advanced)</string>
+    <string name="mode_root_desc">Uses su to verify downloaded files, queue OpenRecoveryScript installs for TWRP/OrangeFox, pick local .zip files, and reboot to recovery. Never wipes data automatically.</string>
+    <string name="root_granted">Root access granted.</string>
+    <string name="root_denied">Root access was denied. Check your root manager (Magisk/KernelSU) Superuser tab and DenyList.</string>
+    <string name="root_not_found">No su binary found on this device. Root mode requires Magisk, KernelSU, or APatch.</string>
+    <string name="root_timeout">Root permission request timed out. Open your root manager and try again.</string>
+    <string name="root_error">Root check failed unexpectedly.</string>
+    <string name="root_recheck">Check root again</string>
+    <string name="device_label_auto">DETECTED DEVICE</string>
+    <string name="device_label_manual">SELECTED MANUALLY</string>
     <string name="device_detecting">Detecting device…</string>
     <string name="device_android">Android %1$s (API %2$d)</string>
-    <string name="device_soc">SoC: %1$s</string>
+    <string name="device_soc">Chipset: %1$s</string>
     <string name="device_change">Change device</string>
-    <string name="device_use_detected">Use detected device</string>
-
-    <!-- Search -->
+    <string name="device_use_detected">Use detected</string>
     <string name="search_button">Find ROMs &amp; Recoveries</string>
-    <string name="search_button_busy">Searching…</string>
-
-    <!-- Results -->
-    <string name="section_roms">Custom ROMs</string>
-    <string name="section_recoveries">Custom recoveries</string>
-    <string name="no_roms">No reliable ROM found.</string>
-    <string name="no_recoveries">No reliable recovery found.</string>
-    <string name="android_version_fmt">Android %1$s</string>
-    <string name="open_source">Open source</string>
-    <string name="status_official">official</string>
-    <string name="status_unofficial">unofficial</string>
-    <string name="status_abandoned">abandoned</string>
-
-    <!-- Bootloader -->
-    <string name="bootloader_unlockable">✓ Bootloader can be unlocked</string>
-    <string name="bootloader_conditional">⚠ Bootloader can only be unlocked under certain conditions</string>
-    <string name="bootloader_unknown">\? Bootloader status could not be verified</string>
-    <string name="locked_title">🔒 Bootloader cannot be unlocked</string>
-    <string name="locked_default_notes">Installing a custom ROM requires an unlocked bootloader, which does not seem possible for this model.</string>
-    <string name="locked_hint">If the detected device is wrong, or you want to search for another model, select it manually.</string>
-    <string name="locked_button">Select model manually</string>
-
-    <!-- Manual device picker -->
-    <string name="picker_title">Select your device</string>
-    <string name="picker_hint">Marketing name, model or codename (e.g. S20 FE, r8q)</string>
-    <string name="picker_start">Start typing to search.</string>
-    <string name="picker_empty">No results. Try a different spelling.</string>
-
-    <!-- Errors -->
-    <string name="err_generic">Something went wrong: %1$s</string>
-
-    <!-- Official sources (no API key) -->
+    <string name="search_button_busy">Searching official sources…</string>
     <string name="free_step_1">Checking LineageOS &amp; crDroid…</string>
     <string name="free_step_2">Checking Evolution X &amp; PixelOS…</string>
-    <string name="free_step_3">Checking OrangeFox…</string>
-    <string name="free_step_4">Checking TWRP…</string>
-    <string name="note_lineage">Official LineageOS builds for %1$s. The wiki has the install guide and download links.</string>
-    <string name="note_evolutionx">Official Evolution X builds for this device. Last build: %1$s.</string>
-    <string name="note_pixelos">Official PixelOS builds for this device. Last build: %1$s.</string>
-    <string name="note_orangefox">Official OrangeFox Recovery for %1$s: downloads, install guide and changelog.</string>
-    <string name="note_twrp">Official TWRP downloads for this device.</string>
-    <string name="bl_lineage_ok">LineageOS officially supports this device, so its bootloader can normally be unlocked. Check your exact variant, region and carrier.</string>
-    <string name="bl_lineage_locked">The LineageOS wiki lists this device as not unlockable.</string>
-    <string name="bl_unknown_free">No supported source lists bootloader details for this device yet.</string>
-    <string name="warn_model_not_listed">Your model number (%1$s) is not in LineageOS\'s supported list for this codename. Your variant may not be supported.</string>
-    <string name="nothing_found">No supported source lists this device yet. Try selecting another model or check the official project pages.</string>
-
-    <!-- Saved results, offline, crDroid, reporting -->
-    <string name="cache_note">Showing saved results from %1$s.</string>
-    <string name="search_again">Search again</string>
-    <string name="err_network">Could not reach the internet. Check your connection and try again.</string>
-    <string name="note_crdroid">Official crDroid builds for this device. Last build: %1$s.</string>
-    <string name="bl_projects_ok">Official ROM or recovery projects support this device, so its bootloader can normally be unlocked. Check your exact variant, region and carrier.</string>
-    <string name="report_button">Report a problem</string>
-    <string name="report_note">Opens GitHub with your device details filled in. Nothing is sent until you submit it yourself.</string>
-
-    <!-- Updates, crash report, download, install checklist -->
-    <string name="update_available">ForgeROM %1$s is available.</string>
-    <string name="update_open">View release</string>
-    <string name="update_later">Not now</string>
-    <string name="settings_updates">Check for updates automatically</string>
-    <string name="settings_updates_desc">Looks at the ForgeROM releases page on GitHub once a day. Only a normal web request is made; no personal data is sent.</string>
-    <string name="crash_title">ForgeROM closed unexpectedly last time.</string>
-    <string name="crash_text">You can send a report to help fix it. You will see everything before it is sent.</string>
-    <string name="crash_report">Report</string>
-    <string name="crash_dismiss">Dismiss</string>
-    <string name="action_cancel">Cancel</string>
+    <string name="free_step_3">Checking OrangeFox Recovery…</string>
+    <string name="free_step_4">Checking TWRP Recovery…</string>
+    <string name="bootloader_unlockable">Bootloader: usually unlockable</string>
+    <string name="bootloader_conditional">Bootloader: verify your variant</string>
+    <string name="bootloader_unknown">Bootloader: unknown</string>
+    <string name="locked_title">Bootloader locked</string>
+    <string name="locked_default_notes">This device or carrier variant does not support official bootloader unlocking.</string>
+    <string name="locked_hint">Without an unlocked bootloader you cannot install custom recoveries or ROMs. If this is the wrong variant, select your exact model below.</string>
+    <string name="locked_button">Choose another device</string>
+    <string name="section_roms">Custom ROMs</string>
+    <string name="section_recoveries">Custom Recoveries</string>
+    <string name="no_roms">No official ROMs found for this codename.</string>
+    <string name="no_recoveries">No official recoveries found for this codename.</string>
+    <string name="nothing_found">No official ROM or recovery was found for this codename in the checked sources. Unofficial builds may still exist on XDA Developers.</string>
+    <string name="partial_source_warning">Some sources could not be reached right now: %1$s. Try searching again shortly.</string>
+    <string name="status_official">Official</string>
+    <string name="status_unofficial">Unofficial</string>
+    <string name="status_abandoned">Discontinued / old</string>
+    <string name="android_version_fmt">Android %1$s</string>
+    <string name="open_source">Open page</string>
     <string name="download_button">Download</string>
     <string name="download_size">Download (%1$s)</string>
-    <string name="download_confirm_title">Download this file?</string>
-    <string name="download_confirm_text">%1$s (%2$s) will be saved to your Downloads folder. Use Wi-Fi if you can. ForgeROM does not install it.</string>
+    <string name="download_confirm_title">Download this ROM?</string>
+    <string name="download_confirm_text">%1$s (%2$s) will be downloaded to your Downloads folder. ForgeROM verifies its SHA-256 checksum automatically if the source provides one.</string>
     <string name="download_checksum">SHA-256: %1$s</string>
     <string name="download_confirm_ok">Download</string>
-    <string name="download_started">Download started. Check your notifications. The file is saved in your Downloads folder.</string>
-    <string name="download_failed">Could not start the download. Use the source button to download it in your browser.</string>
-    <string name="guide_button">Read the install checklist</string>
-    <string name="guide_title">Before you install</string>
-    <string name="guide_intro">ForgeROM never changes your phone. This is a general checklist; always follow the official guide for your device.</string>
-    <string name="guide_step_1">Back up everything you care about (photos, messages, app data). Installing a custom ROM erases your phone.</string>
-    <string name="guide_step_2">Charge the phone to at least 80 percent and use a good USB cable. Most devices need a computer for unlocking and flashing.</string>
-    <string name="guide_step_3">Check that your exact model number, region and carrier are listed as supported. Flashing a ROM made for another variant can brick the phone.</string>
-    <string name="guide_step_4">Open the ROM\'s official installation guide (the source button on its card) and read it completely before you start. Follow that guide, not random videos.</string>
-    <string name="guide_step_5">Unlock the bootloader if the guide asks for it. This erases all data and can void the warranty. Some brands require a waiting period or an account.</string>
-    <string name="guide_step_6">Install the recommended recovery. Many ROMs include their own; otherwise use one of the recoveries from the results.</string>
-    <string name="guide_step_7">Flash the ROM exactly as the guide says. If a SHA-256 checksum is shown, verify the downloaded file against it first.</string>
-    <string name="guide_step_8">The first boot can take several minutes. If the phone does not start, stay calm: go back to recovery and follow the troubleshooting section of the guide.</string>
-
-    <!-- Phone check -->
+    <string name="download_started">Download started. Progress will appear above.</string>
+    <string name="download_failed">Could not start download (unsupported host or DownloadManager error).</string>
+    <string name="dl_status_running">Downloading…</string>
+    <string name="dl_status_paused">Download paused</string>
+    <string name="dl_status_done">Download complete</string>
+    <string name="dl_status_failed">Download failed</string>
+    <string name="dl_hash_verifying">Verifying SHA-256…</string>
+    <string name="dl_hash_verified">✓ SHA-256 verified</string>
+    <string name="dl_hash_mismatch">⚠ SHA-256 mismatch — install blocked</string>
+    <string name="dl_hash_mismatch_desc">The downloaded file does not match the official checksum and may be corrupted or tampered with. Delete it and download again.</string>
+    <string name="dl_hash_unavailable">Source did not provide a SHA-256 hash. Verify integrity manually before flashing.</string>
+    <string name="dl_hash_error">Could not compute SHA-256 for this file right now.</string>
+    <string name="dl_verify_again">Verify SHA-256</string>
+    <string name="root_tools_title">Recovery install tools</string>
+    <string name="ors_status_checking">Checking recovery script directory…</string>
+    <string name="ors_status_ready">OpenRecoveryScript ready (%1$s)</string>
+    <string name="ors_status_unavailable">No writable /cache/recovery or /data/cache/recovery directory detected.</string>
+    <string name="ors_queued_summary">Queued script: %1$s</string>
+    <string name="ors_clear_button">Cancel queued script</string>
+    <string name="ors_cleared">Queued OpenRecoveryScript removed.</string>
+    <string name="pick_local_zip">Select local .zip</string>
+    <string name="reboot_recovery_button">Reboot to recovery</string>
+    <string name="reboot_confirm_title">Reboot into recovery?</string>
+    <string name="reboot_confirm_text">Your phone will restart immediately into recovery mode. Save any open work first.</string>
+    <string name="reboot_failed">Could not reboot to recovery.</string>
+    <string name="install_in_recovery">Install in recovery</string>
+    <string name="install_dialog_title">Queue .zip install</string>
+    <string name="install_dialog_warning">ForgeROM writes ONLY an install command to OpenRecoveryScript. It does NOT wipe data, cache, or format partitions. Make sure you already backed up and know whether your ROM needs a clean flash.</string>
+    <string name="install_dialog_encrypted_note">Note: If your TWRP/OrangeFox cannot decrypt /data, keep the .zip on unencrypted storage or a microSD card and adjust the path below.</string>
+    <string name="install_bad_zip_header">Warning: This file does not start with a valid ZIP header (PK).</string>
+    <string name="install_path_label">Recovery file path</string>
+    <string name="install_space_warning">Tip: Paths with spaces can fail in older TWRP builds. Rename the file without spaces if possible.</string>
+    <string name="install_check_twrp">I have TWRP or OrangeFox installed (stock/Lineage recovery ignores this script).</string>
+    <string name="install_check_no_hash">No reference SHA-256 match exists; I understand the risk and verified the file.</string>
+    <string name="install_queue_only">Queue only</string>
+    <string name="install_queue_reboot">Queue &amp; reboot</string>
+    <string name="install_queued_only">Install script queued. Reboot to recovery manually to flash.</string>
+    <string name="install_queued_rebooting">Install script queued. Rebooting to recovery…</string>
+    <string name="install_blocked_hash">Install blocked because SHA-256 did not match.</string>
+    <string name="install_err_invalid_path">Path must start with / and end with .zip without control characters.</string>
+    <string name="install_err_missing">File not found or empty from root view.</string>
+    <string name="install_err_no_dir">No writable /cache/recovery or /data/cache/recovery folder found.</string>
+    <string name="install_err_generic">Could not queue OpenRecoveryScript.</string>
+    <string name="picker_title">Choose a device</string>
+    <string name="picker_hint">Name, model, or codename (e.g. r8q)</string>
+    <string name="picker_start">Type a brand, phone name, model number, or codename to search Google\'s device list.</string>
+    <string name="picker_empty">No matching device found.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_updates">Check for updates</string>
+    <string name="settings_updates_desc">Checks GitHub releases at most once a day.</string>
+    <string name="action_back">← Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="bl_lineage_ok">According to the LineageOS wiki, the bootloader on this device can be unlocked.</string>
+    <string name="bl_lineage_locked">According to the LineageOS wiki, the bootloader on this device cannot be unlocked.</string>
+    <string name="bl_projects_ok">Official ROM or recovery projects exist for this codename, which usually means it can be unlocked — still verify your exact regional/carrier variant first.</string>
+    <string name="bl_unknown_free">No LineageOS wiki entry was found to confirm bootloader unlockability. Verify on XDA or your manufacturer\'s policy page before proceeding.</string>
+    <string name="note_lineage">Official LineageOS wiki entry for %1$s.</string>
+    <string name="note_crdroid">Official crDroid build page. Last build: %1$s.</string>
+    <string name="note_evolutionx">Official Evolution X OTA feed. Last build: %1$s.</string>
+    <string name="note_pixelos">Official PixelOS feed. Last build: %1$s.</string>
+    <string name="note_orangefox">Official OrangeFox Recovery page for %1$s.</string>
+    <string name="note_twrp">Official TWRP download page with recovery files.</string>
+    <string name="note_twrp_dated">Official TWRP download page. Latest file date: %1$s.</string>
+    <string name="warn_model_not_listed">Your exact model (%1$s) is not listed on the LineageOS wiki page for this codename. Double-check before flashing.</string>
+    <string name="bl_policy_huawei">Huawei stopped issuing bootloader unlock codes in 2018.</string>
+    <string name="bl_policy_nokia">HMD / Nokia does not officially allow bootloader unlocking on modern models.</string>
+    <string name="bl_policy_oppo">OPPO blocks bootloader unlocking on most consumer phones.</string>
+    <string name="bl_policy_realme">realme restricts or blocks bootloader unlocking depending on region and firmware.</string>
+    <string name="bl_policy_vivo">vivo generally locks the bootloader with no official unlock method.</string>
+    <string name="bl_policy_meizu">Meizu locks the bootloader on its devices.</string>
+    <string name="bl_policy_samsung_us">US/Canada Snapdragon Samsung variants usually have permanently locked bootloaders.</string>
+    <string name="bl_policy_verizon">Verizon carrier models normally have permanently locked bootloaders.</string>
+    <string name="bl_policy_att">AT&amp;T carrier models normally have permanently locked bootloaders.</string>
+    <string name="bl_policy_pixel_verizon">Verizon Pixel models have permanently locked bootloaders.</string>
+    <string name="err_network">Could not reach any ROM source. Check your internet connection and try again.</string>
+    <string name="err_generic">Something went wrong: %1$s</string>
+    <string name="err_api">API error: %1$s</string>
+    <string name="err_no_result">No result returned.</string>
+    <string name="cache_note">Showing saved results from %1$s.</string>
+    <string name="search_again">Refresh</string>
+    <string name="guide_button">Installation guide</string>
+    <string name="guide_title">How to install safely</string>
+    <string name="guide_intro">Always follow the official wiki instructions for your exact device. ForgeROM helps find official builds, verify checksums, and optionally queue TWRP/OrangeFox install scripts.</string>
+    <string name="guide_step_1">1. Back up all photos, chats, and accounts. Unlocking the bootloader erases everything.</string>
+    <string name="guide_step_2" formatted="false">2. Charge your phone to at least 80% and make sure you have a reliable USB cable.</string>
+    <string name="guide_step_3">3. Enable Developer options, USB debugging, and OEM unlocking.</string>
+    <string name="guide_step_4">4. Verify your exact model number matches the ROM page before unlocking or flashing.</string>
+    <string name="guide_step_5">5. Unlock the bootloader using your manufacturer\'s official instructions.</string>
+    <string name="guide_step_6">6. Flash the recommended recovery (Lineage Recovery, OrangeFox, or TWRP) and check the ROM\'s SHA-256 hash.</string>
+    <string name="guide_step_7">7. Perform a factory reset / format data if switching from stock or another ROM.</string>
+    <string name="guide_step_8">8. Flash the ROM zip (and GApps if required), then reboot and wait patiently for first boot.</string>
+    <string name="update_available">Update available: %1$s</string>
+    <string name="update_open">Open release</string>
+    <string name="update_later">Later</string>
+    <string name="crash_title">ForgeROM closed unexpectedly last time</string>
+    <string name="crash_text">You can send a report on GitHub to help fix it.</string>
+    <string name="crash_report">Send report</string>
+    <string name="crash_dismiss">Dismiss</string>
+    <string name="report_button">Report issue on GitHub</string>
+    <string name="report_note">Opens GitHub in your browser with basic device details pre-filled.</string>
     <string name="details_button">Phone check</string>
-    <string name="details_title">Phone check</string>
-    <string name="details_intro">Reads a few settings from this phone to see whether it is ready. Nothing is changed and nothing is sent anywhere.</string>
-    <string name="details_checking">Checking this phone…</string>
+    <string name="details_title">Phone readiness check</string>
+    <string name="details_intro">Reads your phone\'s current state without changing anything.</string>
+    <string name="details_checking">Checking phone…</string>
     <string name="details_refresh">Check again</string>
     <string name="details_copy">Copy details</string>
-    <string name="details_copied">Details copied.</string>
+    <string name="details_copied">Copied!</string>
     <string name="details_technical">Technical details</string>
     <string name="check_battery">Battery</string>
     <string name="check_storage">Free storage</string>
@@ -156,33 +177,34 @@
     <string name="check_usbdebug">USB debugging</string>
     <string name="check_oemunlock">OEM unlocking</string>
     <string name="check_bootloader">Bootloader</string>
-    <string name="check_ab">A/B partitions</string>
+    <string name="check_ab">A/B seamless updates</string>
     <string name="check_treble">Project Treble</string>
     <string name="check_dynamic">Dynamic partitions</string>
+    <string name="check_slot">Active slot</string>
+    <string name="check_ors">Recovery script dir</string>
     <string name="check_abi">CPU architecture</string>
     <string name="check_patch">Security patch</string>
     <string name="check_connection">Connection</string>
     <string name="value_yes">Yes</string>
     <string name="value_no">No</string>
-    <string name="value_unknown">Unknown</string>
     <string name="value_on">On</string>
     <string name="value_off">Off</string>
+    <string name="value_unknown">Unknown</string>
+    <string name="value_not_supported">Not supported</string>
+    <string name="value_not_available">Not available</string>
     <string name="value_locked">Locked</string>
     <string name="value_unlocked">Unlocked</string>
-    <string name="value_not_supported">Not supported</string>
     <string name="value_wifi">Wi-Fi</string>
     <string name="value_mobile">Mobile data</string>
     <string name="value_offline">Offline</string>
     <string name="value_charging">%1$s (charging)</string>
-    <string name="hint_battery" formatted="false">Charge to at least 80% before flashing anything.</string>
-    <string name="hint_storage">Keep at least 8 GB free for the download and your backup.</string>
-    <string name="hint_devopts">Turn on Developer options (tap Build number seven times in Settings, About phone).</string>
-    <string name="hint_usbdebug">Turn on USB debugging in Developer options.</string>
-    <string name="hint_oem_off">Turn on OEM unlocking in Developer options. If it is greyed out, the bootloader may not be unlockable.</string>
-    <string name="hint_oem_unsupported">This phone says it does not support OEM unlocking.</string>
-    <string name="hint_bootloader_locked">The bootloader is locked. Unlocking it erases all data.</string>
-    <string name="hint_connection">Large downloads are better on Wi-Fi.</string>
-
-    <string name="err_api">API error occurred</string>
-    <string name="err_no_result">No results found</string>
+    <string name="hint_battery" formatted="false">Charge to at least 80% before unlocking or flashing.</string>
+    <string name="hint_storage">Free up at least 8 GB for backups and downloads.</string>
+    <string name="hint_devopts">Tap Build number 7 times in Settings - About phone.</string>
+    <string name="hint_usbdebug">Enable USB debugging in Developer options.</string>
+    <string name="hint_oem_unsupported">This phone reports that OEM unlocking is not supported.</string>
+    <string name="hint_oem_off">Turn on OEM unlocking in Developer options before unlocking.</string>
+    <string name="hint_bootloader_locked">The bootloader is currently locked. Unlock it before installing custom recoveries.</string>
+    <string name="hint_ors_unavailable">Neither /cache/recovery nor /data/cache/recovery is writable from root.</string>
+    <string name="hint_connection">ROM files are large (1–3 GB). Wi-Fi is recommended.</string>
 </resources>

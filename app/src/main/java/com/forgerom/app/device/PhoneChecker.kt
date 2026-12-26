@@ -13,7 +13,9 @@ import android.provider.Settings
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import com.forgerom.app.R
+import com.forgerom.app.RootManager
 import com.forgerom.app.ai.UiText
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 enum class CheckStatus { OK, WARN, INFO, UNKNOWN }
@@ -37,7 +39,7 @@ object PhoneChecker {
     private const val MIN_BATTERY = 80
     private const val MIN_FREE_BYTES = 8L * 1024 * 1024 * 1024
 
-    fun collect(context: Context): PhoneInfo {
+    suspend fun collect(context: Context, checkRootRecovery: Boolean = false): PhoneInfo {
         val checks = ArrayList<PhoneCheck>()
         val tech = LinkedHashMap<String, String>()
         tech["Model"] = Build.MODEL.orEmpty()
@@ -150,6 +152,24 @@ object PhoneChecker {
         checks += infoFlag(R.string.check_ab, PhoneLogic.flag(p("ro.build.ab_update")))
         checks += infoFlag(R.string.check_treble, PhoneLogic.flag(p("ro.treble.enabled")))
         checks += infoFlag(R.string.check_dynamic, PhoneLogic.flag(p("ro.boot.dynamic_partitions")))
+        p("ro.boot.slot_suffix")?.let { slot ->
+            checks += PhoneCheck(R.string.check_slot, CheckStatus.INFO, UiText.raw(slot))
+        }
+
+        // ---- Optional OpenRecoveryScript check (only when root mode is already granted) ----
+        if (checkRootRecovery) {
+            val probe = RootManager.probeOpenRecoveryScript()
+            tech["Recovery script dir"] = probe.writableDir ?: "unavailable"
+            checks += if (probe.ready) {
+                PhoneCheck(R.string.check_ors, CheckStatus.OK, UiText.raw(probe.writableDir!!))
+            } else {
+                PhoneCheck(
+                    R.string.check_ors, CheckStatus.WARN,
+                    UiText.res(R.string.value_not_available),
+                    UiText.res(R.string.hint_ors_unavailable)
+                )
+            }
+        }
 
         // ---- CPU, security patch ----
         val abis = Build.SUPPORTED_ABIS.toList()
@@ -178,11 +198,29 @@ object PhoneChecker {
         return PhoneInfo(checks, tech)
     }
 
+    /** Reads a system property with a real bounded timeout so a stuck command can never hang the UI. */
     private fun prop(key: String): String? = try {
         val process = ProcessBuilder("/system/bin/getprop", key).redirectErrorStream(true).start()
-        val out = process.inputStream.bufferedReader().readText().trim()
-        process.waitFor(2, TimeUnit.SECONDS)
-        out.ifBlank { null }
+        val buf = StringBuilder()
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().use { r ->
+                    val text = r.readText()
+                    if (text.length <= 4096) buf.append(text)
+                }
+            } catch (_: IOException) {
+            }
+        }
+        reader.isDaemon = true
+        reader.start()
+        val finished = process.waitFor(2, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            process.waitFor(1, TimeUnit.SECONDS)
+            return null
+        }
+        reader.join(500)
+        buf.toString().trim().ifBlank { null }
     } catch (e: Exception) {
         null
     }

@@ -1,429 +1,380 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ForgeROM Translation Tool</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 20px;
-      background: #ffffff;
-      color: #111111;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      line-height: 1.45;
-    }
-    .wrap {
-      max-width: 960px;
-      margin: 0 auto;
-    }
-    h1 {
-      margin: 0 0 6px;
-      font-size: 22px;
-    }
-    .sub {
-      margin: 0 0 18px;
-      color: #555555;
-      font-size: 14px;
-    }
-    .box {
-      border: 1px solid #d8d8d8;
-      border-radius: 8px;
-      padding: 14px;
-      margin-bottom: 16px;
-      background: #ffffff;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-    }
-    label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 4px;
-      color: #333333;
-    }
-    input[type="text"], textarea, select {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid #bbbbbb;
-      border-radius: 6px;
-      background: #ffffff;
-      color: #111111;
-      font-size: 14px;
-      font-family: inherit;
-    }
-    textarea.mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12.5px;
-      min-height: 180px;
-    }
-    .row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      margin-top: 10px;
-    }
-    button {
-      padding: 8px 14px;
-      border: 1px solid #222222;
-      border-radius: 6px;
-      background: #111111;
-      color: #ffffff;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    button.secondary {
-      background: #ffffff;
-      color: #111111;
-    }
-    .status {
-      font-size: 13px;
-      color: #333333;
-      margin-top: 8px;
-    }
-    .string-item {
-      border: 1px solid #e2e2e2;
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 10px;
-      background: #ffffff;
-    }
-    .string-head {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
-      color: #666666;
-      margin-bottom: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-    .source-text {
-      font-size: 14px;
-      color: #111111;
-      background: #fafafa;
-      border: 1px solid #eeeeee;
-      border-radius: 6px;
-      padding: 8px 10px;
-      margin-bottom: 8px;
-      white-space: pre-wrap;
-    }
-    .warn {
-      font-size: 12px;
-      color: #9a3412;
-      margin-top: 4px;
-    }
-    .meta-pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid #d0d0d0;
-      font-size: 12px;
-      color: #333333;
-      background: #fafafa;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ForgeROM Translation Tool</title>
+<style>
+  :root {
+    --bg: #0f1117; --card: #181c26; --ink: #e8ecf4; --muted: #9aa4b2;
+    --line: #2a3140; --accent: #7aa2ff; --ok: #4cc38a; --warn: #f0a84c; --err: #f06a6a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  p.sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  label { font-size: 13px; color: var(--muted); }
+  select, input[type=text], button, textarea {
+    font: inherit; border-radius: 10px; border: 1px solid var(--line); background: #10141d; color: var(--ink);
+  }
+  select, input[type=text] { padding: 8px 10px; }
+  button { padding: 8px 14px; cursor: pointer; background: #222938; font-weight: 600; font-size: 13px; }
+  button.primary { background: var(--accent); color: #0a1020; border-color: transparent; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .status { font-size: 13px; color: var(--muted); margin: 8px 0 14px; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .status.warn { color: var(--warn); }
+  .stats { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin-bottom: 14px; flex-wrap: wrap; }
+  .row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--accent); }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .badge.done { background: rgba(76,195,138,.18); color: var(--ok); }
+  .badge.todo { background: rgba(240,168,76,.18); color: var(--warn); }
+  .badge.ph { background: rgba(240,106,106,.2); color: var(--err); margin-left: 6px; }
+  .en { font-size: 13px; color: var(--muted); margin-bottom: 8px; white-space: pre-wrap; }
+  textarea.val { width: 100%; min-height: 40px; padding: 8px 10px; resize: vertical; font-size: 14px; line-height: 1.4; }
+  .out { margin-top: 20px; }
+  textarea#xmlOut { width: 100%; height: 260px; padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; }
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>ForgeROM Translation Tool</h1>
-    <p class="sub">Fetch the latest <code>strings.xml</code> from <code>main</code>, pick a target language from the list, and export valid Android XML.</p>
+<div class="wrap">
+  <h1>ForgeROM Translation Tool</h1>
+  <p class="sub">Fetches English strings directly from GitHub, loads existing translations for your language, saves drafts locally per language, and checks placeholders live.</p>
 
-    <div class="box">
-      <div class="grid">
-        <div>
-          <label for="repoInput">GitHub Repository (owner/repo)</label>
-          <input id="repoInput" type="text" value="Galaxy-Expert/ForgeROM" />
-        </div>
-        <div>
-          <label for="sourceLangSelect">Source Language</label>
-          <select id="sourceLangSelect">
-            <option value="en" selected>English (en)</option>
-          </select>
-        </div>
-        <div>
-          <label for="targetLangSelect">Target Language</label>
-          <select id="targetLangSelect" onchange="onTargetLangChange()">
-            <option value="es|Spanish" selected>Spanish (es)</option>
-            <option value="de|German">German (de)</option>
-            <option value="fr|French">French (fr)</option>
-            <option value="it|Italian">Italian (it)</option>
-            <option value="pt-rBR|Portuguese (Brazil)">Portuguese, Brazil (pt-rBR)</option>
-            <option value="pt|Portuguese">Portuguese (pt)</option>
-            <option value="ru|Russian">Russian (ru)</option>
-            <option value="ar|Arabic">Arabic (ar)</option>
-            <option value="ja|Japanese">Japanese (ja)</option>
-            <option value="ko|Korean">Korean (ko)</option>
-            <option value="zh-rCN|Chinese (Simplified)">Chinese, Simplified (zh-rCN)</option>
-            <option value="zh-rTW|Chinese (Traditional)">Chinese, Traditional (zh-rTW)</option>
-            <option value="uk|Ukrainian">Ukrainian (uk)</option>
-            <option value="pl|Polish">Polish (pl)</option>
-            <option value="nl|Dutch">Dutch (nl)</option>
-            <option value="sv|Swedish">Swedish (sv)</option>
-            <option value="id|Indonesian">Indonesian (id)</option>
-            <option value="hi|Hindi">Hindi (hi)</option>
-            <option value="fa|Persian">Persian (fa)</option>
-            <option value="tr|Turkish">Turkish (tr)</option>
-          </select>
-        </div>
-      </div>
-
-      <div style="margin-top: 10px;">
-        <label>Target Resource Path (Branch: <code>main</code>)</label>
-        <div class="status" id="targetPathPreview" style="margin-top: 4px; font-family: monospace;">
-          app/src/main/res/values-es/strings.xml
-        </div>
-      </div>
-
-      <div class="row">
-        <button onclick="loadFromGitHub()">Fetch Latest strings.xml</button>
-        <button class="secondary" onclick="toggleManualXml()">Paste XML Manually</button>
-        <span class="meta-pill" id="statsBadge">0 / 0 translated</span>
-      </div>
-
-      <div id="manualBox" style="display: none; margin-top: 12px;">
-        <label for="manualXml">Source strings.xml Content</label>
-        <textarea id="manualXml" class="mono" placeholder="<resources>...</resources>"></textarea>
-        <div class="row">
-          <button onclick="parseXmlText(document.getElementById('manualXml').value, 'Manual XML')">Load XML</button>
-        </div>
-      </div>
-
-      <div class="status" id="statusText">Ready.</div>
-    </div>
-
-    <div class="box">
-      <div class="row" style="margin-top: 0; margin-bottom: 12px;">
-        <input id="filterInput" type="text" placeholder="Search key or English text..." oninput="renderList()" style="max-width: 340px;" />
-        <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400;">
-          <input id="onlyUntranslated" type="checkbox" onchange="renderList()" />
-          Show untranslated only
-        </label>
-      </div>
-      <div id="entriesContainer"></div>
-    </div>
-
-    <div class="box">
-      <label for="outputXml">Generated strings.xml Output</label>
-      <textarea id="outputXml" class="mono" readonly></textarea>
-      <div class="row">
-        <button onclick="buildOutputXml()">Generate XML</button>
-        <button class="secondary" onclick="copyOutput()">Copy</button>
-        <button class="secondary" onclick="downloadOutput()">Download strings.xml</button>
-      </div>
-    </div>
+  <div class="bar">
+    <label for="lang">Language:</label>
+    <select id="lang">
+      <option value="tr">Turkish (tr)</option>
+      <option value="de">German (de)</option>
+      <option value="es">Spanish (es)</option>
+      <option value="fr">French (fr)</option>
+      <option value="it">Italian (it)</option>
+      <option value="pt-rBR">Portuguese BR (pt-rBR)</option>
+      <option value="ru">Russian (ru)</option>
+      <option value="pl">Polish (pl)</option>
+      <option value="id">Indonesian (id)</option>
+      <option value="vi">Vietnamese (vi)</option>
+      <option value="zh-rCN">Chinese Simplified (zh-rCN)</option>
+      <option value="ar">Arabic (ar)</option>
+      <option value="ja">Japanese (ja)</option>
+      <option value="ko">Korean (ko)</option>
+    </select>
+    <button class="primary" id="btnFetch">Fetch from GitHub</button>
+    <input type="text" id="filter" placeholder="Filter key or text…">
+    <button id="btnMissing">Only missing</button>
+    <button id="btnClearLang">Clear draft</button>
   </div>
 
-  <script>
-    const BRANCH = "main";
-    let sourceStrings = [];
-    let translations = {};
+  <div class="status" id="status">Click "Fetch from GitHub" to load strings.</div>
+  <div class="stats" id="stats"></div>
+  <div id="list"></div>
 
-    function getSelectedTarget() {
-      const raw = document.getElementById("targetLangSelect").value || "es|Spanish";
-      const [code, name] = raw.split("|");
-      return { code: code || "es", name: name || code || "Spanish" };
-    }
+  <div class="out">
+    <div class="bar">
+      <button class="primary" id="btnGen">Generate XML</button>
+      <button id="btnCopy">Copy XML</button>
+      <button id="btnDownload">Download strings.xml</button>
+      <span id="copyStatus" class="status" style="margin:0;"></span>
+    </div>
+    <textarea id="xmlOut" readonly placeholder="Generated strings.xml will appear here…"></textarea>
+  </div>
+</div>
 
-    function onTargetLangChange() {
-      updateTargetPreview();
-      buildOutputXml();
-    }
+<script>
+const RAW_BASE = "https://raw.githubusercontent.com/Galaxy-Expert/ForgeROM/main/app/src/main/res";
+const STORAGE_KEY = "forgerom_tr_drafts_v2";
+const PH_RE = /%\d+\$[sdf]/g;
 
-    function updateTargetPreview() {
-      const { code, name } = getSelectedTarget();
-      document.getElementById("targetPathPreview").textContent =
-        `app/src/main/res/values-${code}/strings.xml (${name})`;
-      updateStats();
-    }
+let englishEntries = []; // [{name, value, formatted}]
+let translationsByLang = loadDrafts(); // { tr: { key: val } }
+let onlyMissing = false;
 
-    function toggleManualXml() {
-      const el = document.getElementById("manualBox");
-      el.style.display = el.style.display === "none" ? "block" : "none";
-    }
+const elLang = document.getElementById("lang");
+const elStatus = document.getElementById("status");
+const elStats = document.getElementById("stats");
+const elList = document.getElementById("list");
+const elFilter = document.getElementById("filter");
+const elMissing = document.getElementById("btnMissing");
+const elXmlOut = document.getElementById("xmlOut");
+const elCopyStatus = document.getElementById("copyStatus");
 
-    async function loadFromGitHub() {
-      const repo = document.getElementById("repoInput").value.trim();
-      const statusEl = document.getElementById("statusText");
-      if (!repo) return;
+function loadDrafts() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
 
-      const url = `https://raw.githubusercontent.com/${repo}/${BRANCH}/app/src/main/res/values/strings.xml`;
-      statusEl.textContent = `Fetching from ${BRANCH}: ${url}`;
+function saveDrafts() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(translationsByLang));
+  } catch (e) {
+    // Storage quota or private mode
+  }
+}
 
-      try {
-        const res = await fetch(url, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const xml = await res.text();
-        parseXmlText(xml, `GitHub (${repo}@${BRANCH})`);
-      } catch (err) {
-        statusEl.textContent = `Could not fetch automatically (${err.message}). Try "Paste XML Manually".`;
+function curMap() {
+  const code = elLang.value;
+  if (!translationsByLang[code]) translationsByLang[code] = {};
+  return translationsByLang[code];
+}
+
+function setStatus(msg, cls = "") {
+  elStatus.textContent = msg;
+  elStatus.className = "status " + cls;
+}
+
+function parseStringsXml(xmlText, skipUntranslatable) {
+  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("Invalid XML");
+  const out = [];
+  doc.querySelectorAll("resources > string").forEach(node => {
+    const name = node.getAttribute("name");
+    if (!name) return;
+    if (skipUntranslatable && node.getAttribute("translatable") === "false") return;
+    const formatted = node.getAttribute("formatted");
+    out.push({ name, value: node.textContent || "", formatted });
+  });
+  return out;
+}
+
+function placeholders(str) {
+  return (str.match(PH_RE) || []).slice().sort().join(",");
+}
+
+async function fetchLangFile(langCode) {
+  const url = `${RAW_BASE}/values-${langCode}/strings.xml`;
+  try {
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) return { found: false, count: 0 };
+    const text = await resp.text();
+    const items = parseStringsXml(text, false);
+    const map = curMap();
+    let loaded = 0;
+    items.forEach(item => {
+      if (!map[item.name]) {
+        map[item.name] = item.value;
+        loaded++;
       }
-    }
+    });
+    saveDrafts();
+    return { found: true, count: items.length, merged: loaded };
+  } catch (e) {
+    return { found: false, count: 0, err: e.message };
+  }
+}
 
-    function parseXmlText(xmlText, sourceLabel) {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(xmlText, "application/xml");
-      const parseErr = doc.querySelector("parsererror");
-      if (parseErr) {
-        document.getElementById("statusText").textContent = "XML parse error: not a valid strings.xml file.";
+async function fetchAll() {
+  setStatus("Fetching English strings and existing translation…");
+  try {
+    const enResp = await fetch(`${RAW_BASE}/values/strings.xml`, { cache: "no-store" });
+    if (!enResp.ok) throw new Error(`HTTP ${enResp.status}`);
+    englishEntries = parseStringsXml(await enResp.text(), true);
+    const existing = await fetchLangFile(elLang.value);
+    render();
+    if (existing.found) {
+      setStatus(`Loaded ${englishEntries.length} English strings and ${existing.count} existing ${elLang.value} strings.`, "ok");
+    } else {
+      setStatus(`Loaded ${englishEntries.length} English strings (no existing values-${elLang.value}/strings.xml found yet).`, "warn");
+    }
+  } catch (e) {
+    setStatus(`Failed to load from GitHub: ${e.message}`, "err");
+  }
+}
+
+function autoSize(ta) {
+  ta.style.height = "auto";
+  ta.style.height = Math.max(40, ta.scrollHeight + 2) + "px";
+}
+
+function updateStats() {
+  const map = curMap();
+  let done = 0, badPh = 0;
+  englishEntries.forEach(en => {
+    const val = (map[en.name] || "").trim();
+    if (val) {
+      done++;
+      if (placeholders(val) !== placeholders(en.value)) badPh++;
+    }
+  });
+  const total = englishEntries.length;
+  elStats.textContent = total
+    ? `Language: ${elLang.value} · Translated: ${done}/${total} · Missing: ${total - done}` + (badPh ? ` · Placeholder warnings: ${badPh}` : "")
+    : "";
+}
+
+function render() {
+  const map = curMap();
+  const q = elFilter.value.trim().toLowerCase();
+  elList.innerHTML = "";
+  const frag = document.createDocumentFragment();
+
+  englishEntries.forEach(en => {
+    const cur = map[en.name] || "";
+    const isDone = cur.trim().length > 0;
+    if (onlyMissing && isDone) return;
+    if (q && !en.name.toLowerCase().includes(q) && !en.value.toLowerCase().includes(q) && !cur.toLowerCase().includes(q)) return;
+
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const head = document.createElement("div");
+    head.className = "row-head";
+    const keySpan = document.createElement("span");
+    keySpan.className = "key";
+    keySpan.textContent = en.name + (en.formatted === "false" ? '  [formatted="false"]' : "");
+
+    const badges = document.createElement("span");
+    const statusBadge = document.createElement("span");
+    statusBadge.className = "badge " + (isDone ? "done" : "todo");
+    statusBadge.textContent = isDone ? "Translated" : "Pending";
+    badges.appendChild(statusBadge);
+
+    const phBadge = document.createElement("span");
+    phBadge.className = "badge ph";
+    const phMismatch = isDone && placeholders(cur) !== placeholders(en.value);
+    phBadge.style.display = phMismatch ? "inline-block" : "none";
+    phBadge.textContent = "Placeholder mismatch";
+    badges.appendChild(phBadge);
+
+    head.appendChild(keySpan);
+    head.appendChild(badges);
+
+    const enDiv = document.createElement("div");
+    enDiv.className = "en";
+    enDiv.textContent = en.value;
+
+    const ta = document.createElement("textarea");
+    ta.className = "val";
+    ta.value = cur;
+    ta.placeholder = "Enter translation…";
+    ta.addEventListener("input", () => {
+      curMap()[en.name] = ta.value;
+      saveDrafts();
+      autoSize(ta);
+      const hasVal = ta.value.trim().length > 0;
+      statusBadge.className = "badge " + (hasVal ? "done" : "todo");
+      statusBadge.textContent = hasVal ? "Translated" : "Pending";
+      const mismatch = hasVal && placeholders(ta.value) !== placeholders(en.value);
+      phBadge.style.display = mismatch ? "inline-block" : "none";
+      updateStats();
+    });
+
+    row.appendChild(head);
+    row.appendChild(enDiv);
+    row.appendChild(ta);
+    frag.appendChild(row);
+    queueMicrotask(() => autoSize(ta));
+  });
+
+  elList.appendChild(frag);
+  updateStats();
+}
+
+function escapeAndroidXml(text) {
+  let s = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  // Keep already-escaped \' untouched, escape bare apostrophes
+  s = s.replace(/(?<!\\)'/g, "\\'");
+  if (s.startsWith("?") || s.startsWith("@")) s = "\\" + s;
+  return s;
+}
+
+function generateXml() {
+  const map = curMap();
+  const lines = ['<?xml version="1.0" encoding="utf-8"?>', "<resources>"];
+  let count = 0;
+  englishEntries.forEach(en => {
+    const val = (map[en.name] || "").trim();
+    if (!val) return;
+    const attr = en.formatted === "false" ? ' formatted="false"' : "";
+    lines.push(`    <string name="${en.name}"${attr}>${escapeAndroidXml(val)}</string>`);
+    count++;
+  });
+  lines.push("</resources>");
+  elXmlOut.value = lines.join("\n") + "\n";
+  elCopyStatus.textContent = `Generated ${count} strings for ${elLang.value}.`;
+  elCopyStatus.className = "status ok";
+}
+
+async function copyXml() {
+  if (!elXmlOut.value) generateXml();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(elXmlOut.value);
+    } else {
+      elXmlOut.select();
+      if (!document.execCommand("copy")) throw new Error("Copy command failed");
+    }
+    elCopyStatus.textContent = "Copied to clipboard!";
+    elCopyStatus.className = "status ok";
+  } catch (e) {
+    try {
+      elXmlOut.select();
+      if (document.execCommand("copy")) {
+        elCopyStatus.textContent = "Copied to clipboard!";
+        elCopyStatus.className = "status ok";
         return;
       }
+    } catch (_) {}
+    elCopyStatus.textContent = "Copy failed — select text manually and copy.";
+    elCopyStatus.className = "status err";
+  }
+}
 
-      const nodes = Array.from(doc.querySelectorAll("resources > string"));
-      const parsed = [];
-      for (const node of nodes) {
-        const name = node.getAttribute("name");
-        const translatable = node.getAttribute("translatable");
-        if (!name || translatable === "false") continue;
-        parsed.push({
-          name,
-          text: node.textContent || ""
-        });
-      }
+function downloadXml() {
+  if (!elXmlOut.value) generateXml();
+  const blob = new Blob([elXmlOut.value], { type: "application/xml;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `strings-${elLang.value}.xml`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
 
-      sourceStrings = parsed;
-      document.getElementById("statusText").textContent =
-        `Loaded ${sourceStrings.length} translatable strings from ${sourceLabel}.`;
-      renderList();
-      buildOutputXml();
-    }
+elLang.addEventListener("change", async () => {
+  elXmlOut.value = "";
+  if (englishEntries.length) {
+    setStatus(`Loading existing ${elLang.value} translation…`);
+    const existing = await fetchLangFile(elLang.value);
+    render();
+    setStatus(
+      existing.found
+        ? `Switched to ${elLang.value} (loaded ${existing.count} strings from GitHub where not drafted).`
+        : `Switched to ${elLang.value} (using local draft).`,
+      existing.found ? "ok" : ""
+    );
+  } else {
+    render();
+  }
+});
 
-    function checkPlaceholders(srcText, trText) {
-      if (!trText || !trText.trim()) return "";
-      const srcArgs = (srcText.match(/%\d+\$[sdf]/g) || []).sort().join(",");
-      const trArgs = (trText.match(/%\d+\$[sdf]/g) || []).sort().join(",");
-      const warnings = [];
-      if (srcArgs !== trArgs) {
-        warnings.push(`Placeholder mismatch (source: ${srcArgs || "none"}, translation: ${trArgs || "none"})`);
-      }
-      const hasArgs = /%\d+\$[sdf]/.test(trText);
-      const stripped = trText.replace(/%\d+\$[sdf]|%%/g, "");
-      if (hasArgs && /%/.test(stripped)) {
-        warnings.push("Unescaped % found alongside placeholders; use %% for a literal percent sign.");
-      }
-      return warnings.join(" · ");
-    }
-
-    function formatAndroidValue(raw) {
-      let val = raw.trim();
-      if (!val.startsWith('"')) {
-        val = val.replace(/(?<!\\)'/g, "\\'");
-      }
-      if (/^[?@]/.test(val)) {
-        val = "\\" + val;
-      }
-      return val
-        .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    }
-
-    function updateStats() {
-      const done = sourceStrings.filter(item => (translations[item.name] || "").trim().length > 0).length;
-      document.getElementById("statsBadge").textContent = `${done} / ${sourceStrings.length} translated`;
-    }
-
-    function renderList() {
-      const container = document.getElementById("entriesContainer");
-      const query = document.getElementById("filterInput").value.trim().toLowerCase();
-      const onlyUntranslated = document.getElementById("onlyUntranslated").checked;
-
-      const filtered = sourceStrings.filter(item => {
-        const cur = (translations[item.name] || "").trim();
-        if (onlyUntranslated && cur.length > 0) return false;
-        if (!query) return true;
-        return item.name.toLowerCase().includes(query) || item.text.toLowerCase().includes(query);
-      });
-
-      if (!sourceStrings.length) {
-        container.innerHTML = `<p class="sub">No strings loaded yet. Click "Fetch Latest strings.xml" above.</p>`;
-        updateStats();
-        return;
-      }
-
-      container.innerHTML = filtered.map(item => {
-        const val = translations[item.name] || "";
-        const warn = checkPlaceholders(item.text, val);
-        return `
-          <div class="string-item">
-            <div class="string-head">
-              <span>${escapeHtml(item.name)}</span>
-              <span>${val.trim() ? "Translated" : "Pending"}</span>
-            </div>
-            <div class="source-text">${escapeHtml(item.text)}</div>
-            <input
-              type="text"
-              value="${escapeAttr(val)}"
-              placeholder="Enter translation..."
-              oninput="onTranslateInput('${escapeAttr(item.name)}', this.value)"
-            />
-            ${warn ? `<div class="warn">${escapeHtml(warn)}</div>` : ""}
-          </div>
-        `;
-      }).join("");
-
-      updateStats();
-    }
-
-    function onTranslateInput(name, value) {
-      translations[name] = value;
-      updateStats();
-      buildOutputXml();
-    }
-
-    function buildOutputXml() {
-      const { code, name } = getSelectedTarget();
-      const lines = [
-        '<?xml version="1.0" encoding="utf-8"?>',
-        `<!-- ForgeROM translation (${escapeHtml(name)} / ${escapeHtml(code)}) -->`,
-        "<resources>"
-      ];
-
-      for (const item of sourceStrings) {
-        const rawTr = (translations[item.name] || "").trim();
-        if (!rawTr) continue;
-        lines.push(`    <string name="${escapeAttr(item.name)}">${formatAndroidValue(rawTr)}</string>`);
-      }
-
-      lines.push("</resources>");
-      document.getElementById("outputXml").value = lines.join("\n");
-    }
-
-    function copyOutput() {
-      const out = document.getElementById("outputXml");
-      out.select();
-      navigator.clipboard?.writeText(out.value).catch(() => {});
-      document.getElementById("statusText").textContent = "XML output copied to clipboard.";
-    }
-
-    function downloadOutput() {
-      buildOutputXml();
-      const xml = document.getElementById("outputXml").value;
-      const blob = new Blob([xml], { type: "application/xml;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "strings.xml";
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
-
-    function escapeHtml(s) {
-      return String(s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    }
-
-    function escapeAttr(s) {
-      return escapeHtml(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-    }
-
-    updateTargetPreview();
-    loadFromGitHub();
-  </script>
+document.getElementById("btnFetch").addEventListener("click", fetchAll);
+elFilter.addEventListener("input", render);
+elMissing.addEventListener("click", () => {
+  onlyMissing = !onlyMissing;
+  elMissing.textContent = onlyMissing ? "Show all" : "Only missing";
+  render();
+});
+document.getElementById("btnClearLang").addEventListener("click", () => {
+  if (!confirm(`Clear saved local draft for ${elLang.value}?`)) return;
+  delete translationsByLang[elLang.value];
+  saveDrafts();
+  render();
+  setStatus(`Cleared local draft for ${elLang.value}.`, "warn");
+});
+document.getElementById("btnGen").addEventListener("click", generateXml);
+document.getElementById("btnCopy").addEventListener("click", copyXml);
+document.getElementById("btnDownload").addEventListener("click", downloadXml);
+</script>
 </body>
 </html>

@@ -2,6 +2,7 @@ package com.forgerom.app
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -32,12 +34,39 @@ import java.util.concurrent.TimeUnit
 
 enum class Screen { ONBOARDING, MAIN, PICKER, SETTINGS, GUIDE, DETAILS }
 
-/** SUGGEST = no root, never changes the device. ROOT = asks for su permission. */
+/** SUGGEST = no root, never changes the device. ROOT = asks for su permission and unlocks recovery queue tools. */
 enum class AppMode { SUGGEST, ROOT }
 
 data class UiError(@StringRes val res: Int, val detail: String = "")
-data class Notice(@StringRes val res: Int, val positive: Boolean)
+data class Notice(@StringRes val res: Int, val positive: Boolean, val detail: String = "")
 data class UpdateInfo(val tag: String, val url: String)
+
+data class ActiveDownload(
+    val id: Long,
+    val fileName: String,
+    val url: String,
+    val expectedSha256: String?,
+    val expectedSize: Long?,
+    val phase: DownloadPhase = DownloadPhase.PENDING,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val failReason: Int = 0,
+    val localUri: String? = null,
+    val localPath: String? = null,
+    val hashStatus: HashStatus = HashStatus.NONE,
+    val computedSha256: String? = null,
+    val validZipHeader: Boolean? = null
+)
+
+data class InstallRequest(
+    val fileName: String,
+    val initialPath: String,
+    val hashStatus: HashStatus,
+    val computedSha256: String? = null,
+    val expectedSha256: String? = null,
+    val validZipHeader: Boolean? = null,
+    val isFromDownload: Boolean = false
+)
 
 data class UiState(
     val screen: Screen = Screen.MAIN,
@@ -61,7 +90,15 @@ data class UiState(
     val error: UiError? = null,
     val pickerQuery: String = "",
     val pickerResults: List<CatalogEntry> = emptyList(),
-    val pickerLoading: Boolean = false
+    val pickerLoading: Boolean = false,
+    // ---- Added in 0.9.0-beta (all defaulted for full compatibility) ----
+    val rootStatus: RootStatus = RootStatus.UNKNOWN,
+    val rootDetail: String = "",
+    val orsProbe: OrsProbe? = null,
+    val activeDownload: ActiveDownload? = null,
+    val installRequest: InstallRequest? = null,
+    val installBusy: Boolean = false,
+    val failedSources: List<String> = emptyList()
 ) {
     /** The device used for searching: the manual selection if any, otherwise the detected one. */
     val activeDevice: DeviceInfo?
@@ -86,12 +123,17 @@ data class UiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("forgerom", Context.MODE_PRIVATE)
+    private val appVersion: String = try {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0.9.0"
+    } catch (e: Exception) {
+        "0.9.0"
+    }
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             // OrangeFox asks API clients to send a custom user agent.
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "ForgeROM/0.8 (Android)").build())
+            chain.proceed(chain.request().newBuilder().header("User-Agent", "ForgeROM/$appVersion (Android)").build())
         }
         .build()
     private val fastClient = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
@@ -99,12 +141,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val freeSources = FreeSources(fastClient)
     private val cache = ResultCache(app)
     private val updateChecker = UpdateChecker(fastClient)
-    private val appVersion: String = try {
-        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
-    } catch (e: Exception) {
-        "0"
-    }
     private var pickerJob: Job? = null
+    private var downloadPollJob: Job? = null
+    private var verifyJob: Job? = null
 
     private val _state = MutableStateFlow(
         UiState(
@@ -121,6 +160,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadCached()
         showKnownUpdate()
         checkForUpdate()
+        restoreDownload()
         viewModelScope.launch {
             val entry = catalog.resolve(device)
             _state.update { it.copy(detectedName = entry?.name, resolvingName = false) }
@@ -129,6 +169,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (prefs.getString("mode", "suggest") == "root" && prefs.getBoolean("onboarded", false)) {
             applyMode(AppMode.ROOT)
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        downloadPollJob?.cancel()
+        verifyJob?.cancel()
+        pickerJob?.cancel()
     }
 
     // ---- Onboarding, mode and settings ----
@@ -146,23 +193,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyMode(mode: AppMode, onDone: () -> Unit = {}) {
         if (mode == AppMode.SUGGEST) {
             prefs.edit().putString("mode", "suggest").apply()
-            _state.update { it.copy(mode = AppMode.SUGGEST, rootGranted = false) }
+            _state.update {
+                it.copy(
+                    mode = AppMode.SUGGEST,
+                    rootGranted = false,
+                    rootStatus = RootStatus.UNKNOWN,
+                    rootDetail = "",
+                    orsProbe = null
+                )
+            }
             onDone()
             return
         }
         _state.update { it.copy(rootChecking = true) }
         viewModelScope.launch {
-            val granted = RootManager.requestRoot()
+            val res = RootManager.checkRoot()
+            val granted = res.granted
             prefs.edit().putString("mode", if (granted) "root" else "suggest").apply()
+            val probe = if (granted) RootManager.probeOpenRecoveryScript() else null
+            val noticeRes = when (res.status) {
+                RootStatus.GRANTED -> R.string.root_granted
+                RootStatus.NOT_FOUND -> R.string.root_not_found
+                RootStatus.TIMEOUT -> R.string.root_timeout
+                RootStatus.ERROR -> R.string.root_error
+                else -> R.string.root_denied
+            }
             _state.update {
                 it.copy(
                     mode = if (granted) AppMode.ROOT else AppMode.SUGGEST,
                     rootGranted = granted,
                     rootChecking = false,
-                    notice = Notice(if (granted) R.string.root_granted else R.string.root_denied, granted)
+                    rootStatus = res.status,
+                    rootDetail = res.detail,
+                    orsProbe = probe,
+                    notice = Notice(noticeRes, granted, if (granted) "" else res.detail)
                 )
             }
             onDone()
+        }
+    }
+
+    fun refreshOrsProbe() {
+        if (!_state.value.rootGranted) return
+        viewModelScope.launch {
+            val probe = RootManager.probeOpenRecoveryScript()
+            _state.update { it.copy(orsProbe = probe) }
         }
     }
 
@@ -176,7 +251,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Phone check ----
 
     fun openDetails() {
-        _state.update { it.copy(screen = Screen.DETAILS, returnTo = if (it.screen == Screen.GUIDE) Screen.GUIDE else Screen.MAIN) }
+        _state.update {
+            it.copy(
+                screen = Screen.DETAILS,
+                returnTo = when (it.screen) {
+                    Screen.GUIDE -> Screen.GUIDE
+                    Screen.SETTINGS -> Screen.SETTINGS
+                    else -> Screen.MAIN
+                }
+            )
+        }
         refreshPhone()
     }
 
@@ -184,9 +268,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshPhone() {
         _state.update { it.copy(phoneChecking = true) }
+        val checkOrs = _state.value.rootGranted
         viewModelScope.launch {
             val info = try {
-                withContext(Dispatchers.IO) { PhoneChecker.collect(getApplication<Application>()) }
+                withContext(Dispatchers.IO) {
+                    PhoneChecker.collect(getApplication<Application>(), checkRootRecovery = checkOrs)
+                }
             } catch (e: Exception) {
                 null
             }
@@ -243,12 +330,232 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- Download (direct file links only; ForgeROM never installs anything) ----
+    // ---- Downloads + SHA-256 verification ----
 
     fun download(file: DownloadInfo) {
-        val ok = Downloader.start(getApplication(), file.url, file.fileName)
+        val ctx = getApplication<Application>()
+        val safeName = Downloader.safeFileName(file.fileName)
+        val id = Downloader.enqueue(ctx, file.url, safeName)
+        if (id == null) {
+            _state.update { it.copy(notice = Notice(R.string.download_failed, false)) }
+            return
+        }
+        val expectedPath = Downloader.publicDownloadPath(safeName)
+        prefs.edit()
+            .putLong("dl_id", id)
+            .putString("dl_file", safeName)
+            .putString("dl_url", file.url)
+            .putString("dl_sha256", file.sha256 ?: "")
+            .putLong("dl_size", file.sizeBytes ?: -1L)
+            .apply()
+        val initial = ActiveDownload(
+            id = id,
+            fileName = safeName,
+            url = file.url,
+            expectedSha256 = file.sha256,
+            expectedSize = file.sizeBytes,
+            localPath = expectedPath
+        )
+        _state.update { it.copy(activeDownload = initial, notice = Notice(R.string.download_started, true)) }
+        startDownloadPolling(id)
+    }
+
+    private fun restoreDownload() {
+        val id = prefs.getLong("dl_id", -1L)
+        if (id <= 0L) return
+        val fileName = prefs.getString("dl_file", null) ?: return
+        val url = prefs.getString("dl_url", "").orEmpty()
+        val sha = prefs.getString("dl_sha256", "").orEmpty().ifBlank { null }
+        val size = prefs.getLong("dl_size", -1L).takeIf { it > 0 }
+        val path = Downloader.publicDownloadPath(fileName)
         _state.update {
-            it.copy(notice = Notice(if (ok) R.string.download_started else R.string.download_failed, ok))
+            it.copy(
+                activeDownload = ActiveDownload(
+                    id = id, fileName = fileName, url = url,
+                    expectedSha256 = sha, expectedSize = size, localPath = path
+                )
+            )
+        }
+        startDownloadPolling(id)
+    }
+
+    private fun startDownloadPolling(id: Long) {
+        downloadPollJob?.cancel()
+        downloadPollJob = viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            while (isActive) {
+                val snap = withContext(Dispatchers.IO) { Downloader.query(ctx, id) }
+                if (snap == null) {
+                    // User deleted it from system Downloads app
+                    clearSavedDownload()
+                    break
+                }
+                val current = _state.value.activeDownload ?: break
+                if (current.id != id) break
+                val updated = current.copy(
+                    phase = snap.phase,
+                    downloadedBytes = snap.downloadedBytes,
+                    totalBytes = if (snap.totalBytes > 0) snap.totalBytes else (current.expectedSize ?: -1L),
+                    failReason = snap.reason,
+                    localUri = snap.localUri ?: current.localUri
+                )
+                _state.update { it.copy(activeDownload = updated) }
+                when (snap.phase) {
+                    DownloadPhase.SUCCESSFUL -> {
+                        verifyActiveDownload()
+                        break
+                    }
+                    DownloadPhase.FAILED -> break
+                    else -> delay(1000L)
+                }
+            }
+        }
+    }
+
+    fun verifyActiveDownload() {
+        val dl = _state.value.activeDownload ?: return
+        if (dl.phase != DownloadPhase.SUCCESSFUL || dl.hashStatus == HashStatus.VERIFYING) return
+        verifyJob?.cancel()
+        _state.update { it.copy(activeDownload = it.activeDownload?.copy(hashStatus = HashStatus.VERIFYING)) }
+        verifyJob = viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val computed = withContext(Dispatchers.IO) {
+                Downloader.sha256ForDownload(ctx, dl.id, dl.localUri, dl.localPath)
+                    ?: if (_state.value.rootGranted && dl.localPath != null) RootManager.sha256AsRoot(dl.localPath) else null
+            }
+            val zipOk = withContext(Dispatchers.IO) { Downloader.looksLikeZip(ctx, dl.id) }
+            val expected = dl.expectedSha256?.trim()?.lowercase()?.takeIf { it.length == 64 }
+            val newStatus = when {
+                computed == null -> HashStatus.ERROR
+                expected == null -> HashStatus.UNAVAILABLE
+                computed.equals(expected, ignoreCase = true) -> HashStatus.VERIFIED
+                else -> HashStatus.MISMATCH
+            }
+            _state.update { s ->
+                val cur = s.activeDownload ?: return@update s
+                if (cur.id != dl.id) return@update s
+                s.copy(
+                    activeDownload = cur.copy(
+                        hashStatus = newStatus,
+                        computedSha256 = computed,
+                        validZipHeader = zipOk
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissDownload() {
+        downloadPollJob?.cancel()
+        verifyJob?.cancel()
+        clearSavedDownload()
+    }
+
+    private fun clearSavedDownload() {
+        prefs.edit()
+            .remove("dl_id")
+            .remove("dl_file")
+            .remove("dl_url")
+            .remove("dl_sha256")
+            .remove("dl_size")
+            .apply()
+        _state.update { it.copy(activeDownload = null) }
+    }
+
+    // ---- Recovery install (OpenRecoveryScript for TWRP / OrangeFox) ----
+
+    fun openInstallForDownload() {
+        val dl = _state.value.activeDownload ?: return
+        if (dl.phase != DownloadPhase.SUCCESSFUL) return
+        if (dl.hashStatus == HashStatus.MISMATCH) {
+            _state.update { it.copy(notice = Notice(R.string.install_blocked_hash, false)) }
+            return
+        }
+        val path = dl.localPath ?: Downloader.publicDownloadPath(dl.fileName)
+        _state.update {
+            it.copy(
+                installRequest = InstallRequest(
+                    fileName = dl.fileName,
+                    initialPath = path,
+                    hashStatus = dl.hashStatus,
+                    computedSha256 = dl.computedSha256,
+                    expectedSha256 = dl.expectedSha256,
+                    validZipHeader = dl.validZipHeader,
+                    isFromDownload = true
+                )
+            )
+        }
+    }
+
+    fun onLocalZipPicked(uri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val info = withContext(Dispatchers.IO) { ZipPathResolver.inspect(ctx, uri) }
+            val fallbackPath = info.resolvedPath ?: "/sdcard/Download/${info.displayName}"
+            _state.update {
+                it.copy(
+                    installRequest = InstallRequest(
+                        fileName = info.displayName,
+                        initialPath = fallbackPath,
+                        hashStatus = HashStatus.UNAVAILABLE,
+                        validZipHeader = info.isZipHeaderValid,
+                        isFromDownload = false
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissInstallRequest() = _state.update { it.copy(installRequest = null) }
+
+    fun confirmOrsInstall(path: String, rebootNow: Boolean) {
+        val req = _state.value.installRequest ?: return
+        if (req.hashStatus == HashStatus.MISMATCH) {
+            _state.update { it.copy(installRequest = null, notice = Notice(R.string.install_blocked_hash, false)) }
+            return
+        }
+        _state.update { it.copy(installBusy = true) }
+        viewModelScope.launch {
+            val res = RootManager.queueZipInstall(path.trim(), rebootNow)
+            val probe = if (res.ok && !rebootNow) RootManager.probeOpenRecoveryScript() else _state.value.orsProbe
+            val notice = when {
+                res.ok && rebootNow -> Notice(R.string.install_queued_rebooting, true)
+                res.ok -> Notice(R.string.install_queued_only, true, res.message)
+                res.errorCode == "invalid_path" -> Notice(R.string.install_err_invalid_path, false, path)
+                res.errorCode == "missing" -> Notice(R.string.install_err_missing, false, path)
+                res.errorCode == "no_ors_dir" -> Notice(R.string.install_err_no_dir, false)
+                else -> Notice(R.string.install_err_generic, false, res.message)
+            }
+            _state.update {
+                it.copy(
+                    installBusy = false,
+                    installRequest = if (res.ok) null else it.installRequest,
+                    orsProbe = probe,
+                    notice = notice
+                )
+            }
+        }
+    }
+
+    fun cancelQueuedScript() {
+        viewModelScope.launch {
+            val res = RootManager.clearOpenRecoveryScript()
+            val probe = RootManager.probeOpenRecoveryScript()
+            _state.update {
+                it.copy(
+                    orsProbe = probe,
+                    notice = Notice(if (res.ok) R.string.ors_cleared else R.string.install_err_generic, res.ok, res.message)
+                )
+            }
+        }
+    }
+
+    fun rebootToRecovery() {
+        viewModelScope.launch {
+            val res = RootManager.rebootRecovery()
+            if (!res.ok) {
+                _state.update { it.copy(notice = Notice(R.string.reboot_failed, false, res.message)) }
+            }
         }
     }
 
@@ -268,12 +575,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectManual(entry: CatalogEntry) {
-        _state.update { it.copy(manual = entry, screen = Screen.MAIN, result = null, cachedAt = null, error = null) }
+        _state.update { it.copy(manual = entry, screen = Screen.MAIN, result = null, cachedAt = null, error = null, failedSources = emptyList()) }
         loadCached()
     }
 
     fun useDetected() {
-        _state.update { it.copy(manual = null, result = null, cachedAt = null, error = null) }
+        _state.update { it.copy(manual = null, result = null, cachedAt = null, error = null, failedSources = emptyList()) }
         loadCached()
     }
 
@@ -287,7 +594,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val key = cacheKey(device)
         viewModelScope.launch {
             val hit = withContext(Dispatchers.IO) { cache.get(key) }
-            // Ignore the answer if the user switched to another device in the meantime.
             val stillSame = _state.value.activeDevice?.let { cacheKey(it) } == key
             if (stillSame) _state.update { it.copy(result = hit?.result, cachedAt = hit?.savedAt) }
         }
@@ -300,13 +606,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val device = s.activeDevice ?: return
 
-        // A local rule (future ready-made database) says locked: nothing to search.
         BootloaderPolicy.check(device)?.let { bl ->
             if (bl.status == BootloaderStatus.LOCKED) {
                 _state.update {
                     it.copy(
                         error = null,
                         cachedAt = null,
+                        failedSources = emptyList(),
                         result = RomSearchResult(null, bl, emptyList(), emptyList(), emptyList())
                     )
                 }
@@ -314,13 +620,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        // The current (possibly saved) result stays visible while searching.
-        _state.update { it.copy(searching = true, error = null) }
+        _state.update { it.copy(searching = true, error = null, failedSources = emptyList()) }
         viewModelScope.launch {
             try {
                 val free = freeSources.search(device)
                 if (!free.reachable) {
-                    // Offline: keep whatever is shown (e.g. saved results) and explain.
                     _state.update { it.copy(searching = false, error = UiError(R.string.err_network)) }
                     return@launch
                 }
@@ -340,7 +644,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         searching = false,
                         result = result,
-                        cachedAt = null,   // fresh results: the "saved results" note disappears
+                        cachedAt = null,
+                        failedSources = free.failedSources,
                         detectedName = if (it.manual == null) it.detectedName ?: free.marketingName else it.detectedName
                     )
                 }

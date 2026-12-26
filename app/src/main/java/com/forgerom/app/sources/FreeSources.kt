@@ -15,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.time.LocalDate
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class FreeResult(
     val marketingName: String?,
@@ -22,35 +24,45 @@ data class FreeResult(
     val roms: List<RomItem>,
     val recoveries: List<RecoveryItem>,
     val warnings: List<UiText>,
-    val reachable: Boolean   // false when no server answered at all (offline)
+    val reachable: Boolean,                    // false when no server answered at all (offline)
+    val failedSources: List<String> = emptyList()
 )
 
 /**
  * Official, key-less sources queried by device codename:
- *  - LineageOS wiki device data (official ROM, supported models, "is_unlockable" flag) + download API (direct file)
- *  - crDroid download list (official ROM)
- *  - Evolution X official OTA repository (official ROM + direct download link)
- *  - PixelOS official devices repository (official ROM + direct download link)
+ *  - LineageOS wiki device data + download API (direct link + SHA-256)
+ *  - crDroid download list (cached briefly in memory)
+ *  - Evolution X official OTA repository (tries HEAD + fallback branches)
+ *  - PixelOS official devices repository (tries HEAD + fallback branches)
  *  - OrangeFox public API (official recovery)
- *  - TWRP download page (official recovery)
- * Every source is best-effort: if one fails or the device is unknown there, it is simply skipped.
+ *  - TWRP download page (verified file links)
  */
 class FreeSources(private val client: OkHttpClient) {
 
-    @Volatile private var reached = false
+    @Volatile private var crDroidCacheHtml: String? = null
+    @Volatile private var crDroidCacheAt: Long = 0L
+
+    private class FetchSession {
+        val reachedAny = AtomicBoolean(false)
+        val failed = CopyOnWriteArrayList<String>()
+
+        fun markError(source: String) {
+            if (!failed.contains(source)) failed.add(source)
+        }
+    }
 
     suspend fun search(device: DeviceInfo): FreeResult = coroutineScope {
         val code = device.codename.trim()
         if (!CODENAME.matches(code)) {
             return@coroutineScope FreeResult(null, null, emptyList(), emptyList(), emptyList(), reachable = true)
         }
-        reached = false
-        val lineage = async(Dispatchers.IO) { runCatching { lineage(code, device.model) }.getOrNull() }
-        val crdroid = async(Dispatchers.IO) { runCatching { crDroid(code) }.getOrNull() }
-        val evox = async(Dispatchers.IO) { runCatching { evolutionX(code) }.getOrNull() }
-        val pixelos = async(Dispatchers.IO) { runCatching { pixelOs(code) }.getOrNull() }
-        val fox = async(Dispatchers.IO) { runCatching { orangeFox(code) }.getOrNull() }
-        val twrp = async(Dispatchers.IO) { runCatching { twrp(code) }.getOrNull() }
+        val session = FetchSession()
+        val lineage = async(Dispatchers.IO) { runSource(session, "LineageOS") { lineage(session, code, device.model) } }
+        val crdroid = async(Dispatchers.IO) { runSource(session, "crDroid") { crDroid(session, code) } }
+        val evox = async(Dispatchers.IO) { runSource(session, "Evolution X") { evolutionX(session, code) } }
+        val pixelos = async(Dispatchers.IO) { runSource(session, "PixelOS") { pixelOs(session, code) } }
+        val fox = async(Dispatchers.IO) { runSource(session, "OrangeFox") { orangeFox(session, code) } }
+        val twrp = async(Dispatchers.IO) { runSource(session, "TWRP") { twrp(session, code) } }
 
         val l = lineage.await()
         val c = crdroid.await()
@@ -62,10 +74,11 @@ class FreeSources(private val client: OkHttpClient) {
         val roms = listOfNotNull(l?.rom, c, e, p)
         val recoveries = listOfNotNull(f, t)
 
-        // LineageOS data can say "not unlockable"; otherwise any official project supporting the device is a good sign.
+        // Never assume unconditionally unlockable when LineageOS wiki data is missing;
+        // regional or carrier variants and later updates can still block unlocking.
         val bootloader = l?.bootloader
             ?: if (roms.isNotEmpty() || recoveries.isNotEmpty()) {
-                BootloaderInfo(BootloaderStatus.UNLOCKABLE, UiText.res(R.string.bl_projects_ok))
+                BootloaderInfo(BootloaderStatus.CONDITIONAL, UiText.res(R.string.bl_projects_ok))
             } else null
 
         FreeResult(
@@ -74,8 +87,16 @@ class FreeSources(private val client: OkHttpClient) {
             roms = roms,
             recoveries = recoveries,
             warnings = l?.warnings.orEmpty(),
-            reachable = reached
+            reachable = session.reachedAny.get(),
+            failedSources = session.failed.toList()
         )
+    }
+
+    private fun <T> runSource(session: FetchSession, name: String, block: () -> T?): T? = try {
+        block()
+    } catch (e: Exception) {
+        session.markError(name)
+        null
     }
 
     // ───────── LineageOS ─────────
@@ -89,13 +110,16 @@ class FreeSources(private val client: OkHttpClient) {
 
     private class LineageDoc(val variant: String?, val data: Map<String, String>)
 
-    private fun lineage(code: String, model: String): LineageInfo? {
+    private fun lineage(session: FetchSession, code: String, model: String): LineageInfo? {
         val lc = code.lowercase()
         val docs = ArrayList<LineageDoc>()
-        getText("$LINEAGE_DATA/$lc.yml")?.let { docs += LineageDoc(null, SourceParsers.parseYaml(it)) }
+        getText(session, "LineageOS", "$LINEAGE_DATA/$lc.yml")?.let { docs += LineageDoc(null, SourceParsers.parseYaml(it)) }
         if (docs.isEmpty()) {
-            // Devices with several hardware variants are stored as <codename>_variantN.yml
-            for (i in 1..4) getText("$LINEAGE_DATA/${lc}_variant$i.yml")?.let { docs += LineageDoc("variant$i", SourceParsers.parseYaml(it)) }
+            for (i in 1..4) {
+                getText(session, "LineageOS", "$LINEAGE_DATA/${lc}_variant$i.yml")?.let {
+                    docs += LineageDoc("variant$i", SourceParsers.parseYaml(it))
+                }
+            }
         }
         if (docs.isEmpty()) return null
 
@@ -104,12 +128,11 @@ class FreeSources(private val client: OkHttpClient) {
             SourceParsers.parseList(doc.data["models"]).any { SourceParsers.normalizeModel(it) == wanted }
         } ?: docs.first()
         val d = chosen.data
-        // Variant devices have their own wiki pages: /devices/<codename>/variantN/
         val wikiUrl = "https://wiki.lineageos.org/devices/$lc/" + (chosen.variant?.let { "$it/" } ?: "")
 
-        // Newest build from LineageOS' download API (gives a direct file link, size and SHA-256).
         val build = try {
-            getText("https://download.lineageos.org/api/v1/$lc/nightly/forgerom")?.let { SourceParsers.parseLineageBuilds(it) }
+            getText(session, "LineageOS", "https://download.lineageos.org/api/v1/$lc/nightly/forgerom")
+                ?.let { SourceParsers.parseLineageBuilds(it) }
         } catch (e: Exception) {
             null
         }
@@ -144,13 +167,23 @@ class FreeSources(private val client: OkHttpClient) {
 
     // ───────── crDroid ─────────
 
-    private fun crDroid(code: String): RomItem? {
-        val html = getText("https://crdroid.net/dl.php") ?: return null
+    private fun crDroid(session: FetchSession, code: String): RomItem? {
+        val now = System.currentTimeMillis()
+        val cached = crDroidCacheHtml
+        val html = if (cached != null && now - crDroidCacheAt < CRDROID_CACHE_MS) {
+            session.reachedAny.set(true)
+            cached
+        } else {
+            val fetched = getText(session, "crDroid", "https://crdroid.net/dl.php") ?: return null
+            crDroidCacheHtml = fetched
+            crDroidCacheAt = now
+            fetched
+        }
         val info = SourceParsers.parseCrDroid(html, code) ?: return null
         val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now())
         return RomItem(
             name = "crDroid ${info.latest}",
-            androidVersion = (info.latest + 4).toString(),   // crDroid N is based on Android N+4
+            androidVersion = (info.latest + 4).toString(),
             status = if (stale) "abandoned" else "official",
             url = "https://crdroid.net/${info.code}/${info.latest}",
             notes = UiText.res(R.string.note_crdroid, info.lastBuild ?: "?")
@@ -159,10 +192,18 @@ class FreeSources(private val client: OkHttpClient) {
 
     // ───────── Evolution X ─────────
 
-    private fun evolutionX(code: String): RomItem? {
+    private fun evolutionX(session: FetchSession, code: String): RomItem? {
         val lc = code.lowercase()
-        val json = getText("$EVOX_OTA/$lc.json") ?: return null
-        val info = SourceParsers.parseEvolutionX(json) ?: return null
+        var best: SourceParsers.OtaRomInfo? = null
+        for (branch in EVOX_BRANCHES) {
+            val url = "https://raw.githubusercontent.com/Evolution-X/OTA/$branch/builds/$lc.json"
+            val json = getText(session, "Evolution X", url, treat5xxAsError = false) ?: continue
+            val parsed = runCatching { SourceParsers.parseEvolutionX(json) }.getOrNull() ?: continue
+            if (best == null || parsed.timestamp > best.timestamp) best = parsed
+            // If HEAD already gave a recent build (less than 6 months old), skip extra branch requests.
+            if (branch == "HEAD" && !SourceParsers.isStale(parsed.lastBuild, LocalDate.now(), days = 180)) break
+        }
+        val info = best ?: return null
         val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now())
         return RomItem(
             name = if (info.version != null) "Evolution X ${info.version}" else "Evolution X",
@@ -176,10 +217,17 @@ class FreeSources(private val client: OkHttpClient) {
 
     // ───────── PixelOS ─────────
 
-    private fun pixelOs(code: String): RomItem? {
+    private fun pixelOs(session: FetchSession, code: String): RomItem? {
         val lc = code.lowercase()
-        val json = getText("$PIXELOS_OTA/$lc.json") ?: return null
-        val info = SourceParsers.parsePixelOs(json) ?: return null
+        var best: SourceParsers.OtaRomInfo? = null
+        for (branch in PIXELOS_BRANCHES) {
+            val url = "https://raw.githubusercontent.com/PixelOS-AOSP/official_devices/$branch/API/devices/$lc.json"
+            val json = getText(session, "PixelOS", url, treat5xxAsError = false) ?: continue
+            val parsed = runCatching { SourceParsers.parsePixelOs(json) }.getOrNull() ?: continue
+            if (best == null || parsed.timestamp > best.timestamp) best = parsed
+            if (branch == "HEAD" && !SourceParsers.isStale(parsed.lastBuild, LocalDate.now(), days = 180)) break
+        }
+        val info = best ?: return null
         val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now())
         return RomItem(
             name = "PixelOS",
@@ -193,8 +241,8 @@ class FreeSources(private val client: OkHttpClient) {
 
     // ───────── OrangeFox ─────────
 
-    private fun orangeFox(code: String): RecoveryItem? {
-        val body = getText("https://api.orangefox.download/devices/get?codename=$code") ?: return null
+    private fun orangeFox(session: FetchSession, code: String): RecoveryItem? {
+        val body = getText(session, "OrangeFox", "https://api.orangefox.download/devices/get?codename=$code") ?: return null
         val o = JSONObject(body)
         val known = o.optString("codename").equals(code, ignoreCase = true) || o.has("_id") || o.has("id")
         if (!known) return null
@@ -210,27 +258,47 @@ class FreeSources(private val client: OkHttpClient) {
 
     // ───────── TWRP ─────────
 
-    private fun twrp(code: String): RecoveryItem? {
+    private fun twrp(session: FetchSession, code: String): RecoveryItem? {
         val url = "https://dl.twrp.me/${code.lowercase()}/"
-        val html = getText(url) ?: return null
-        if (!html.contains("twrp-", ignoreCase = true)) return null
-        return RecoveryItem("TWRP", url, UiText.res(R.string.note_twrp), "official")
+        val html = getText(session, "TWRP", url) ?: return null
+        val info = SourceParsers.parseTwRp(html) ?: return null
+        val stale = SourceParsers.isStale(info.lastBuild, LocalDate.now(), days = 730)
+        return RecoveryItem(
+            name = if (info.latestVersion != null) "TWRP ${info.latestVersion}" else "TWRP",
+            url = url,
+            notes = if (info.lastBuild != null) {
+                UiText.res(R.string.note_twrp_dated, info.lastBuild)
+            } else {
+                UiText.res(R.string.note_twrp)
+            },
+            status = if (stale) "abandoned" else "official"
+        )
     }
 
     // ───────── helper ─────────
 
-    private fun getText(url: String): String? {
+    private fun getText(
+        session: FetchSession,
+        sourceName: String,
+        url: String,
+        treat5xxAsError: Boolean = true
+    ): String? {
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { resp ->
-            reached = true   // some server answered (even a 404), so we are online
-            return if (resp.isSuccessful) resp.body?.string() else null
+            session.reachedAny.set(true)
+            if (resp.isSuccessful) return resp.body?.string()
+            if (resp.code >= 500 || resp.code == 429) {
+                if (treat5xxAsError) session.markError(sourceName)
+            }
+            return null
         }
     }
 
     private companion object {
         val CODENAME = Regex("^[A-Za-z0-9_+.-]{1,40}$")
+        const val CRDROID_CACHE_MS = 10L * 60 * 1000
         const val LINEAGE_DATA = "https://raw.githubusercontent.com/LineageOS/lineage_wiki/HEAD/_data/devices"
-        const val EVOX_OTA = "https://raw.githubusercontent.com/Evolution-X/OTA/vic/builds"
-        const val PIXELOS_OTA = "https://raw.githubusercontent.com/PixelOS-AOSP/official_devices/fifteen/API/devices"
+        val EVOX_BRANCHES = listOf("HEAD", "bka", "vic")
+        val PIXELOS_BRANCHES = listOf("HEAD", "sixteen", "fifteen")
     }
 }

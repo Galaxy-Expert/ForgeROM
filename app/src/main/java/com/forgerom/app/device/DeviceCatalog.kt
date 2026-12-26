@@ -55,20 +55,50 @@ class DeviceCatalog(
         byModel ?: byCodename
     }
 
-    /** Manual picker search: every typed word must appear in the name, model or codename. */
+    /** Manual picker search with relevance ranking: exact codename/model first, then prefix, then substring. */
     suspend fun search(query: String, limit: Int = 40): List<CatalogEntry> =
         withContext(Dispatchers.Default) {
-            val tokens = query.lowercase().split(' ').filter { it.isNotBlank() }
+            val trimmed = query.trim().lowercase()
+            val tokens = trimmed.split(Regex("\s+")).filter { it.isNotBlank() }
             if (tokens.isEmpty()) return@withContext emptyList()
             entries().asSequence()
                 .filter { e -> tokens.all { e.haystack.contains(it) } }
+                .sortedWith(
+                    compareBy<CatalogEntry> { e -> matchRank(e, trimmed) }
+                        .thenBy { it.name.length }
+                        .thenBy { it.name }
+                )
                 .take(limit)
                 .toList()
         }
 
+    private fun matchRank(e: CatalogEntry, q: String): Int {
+        val code = e.codename.lowercase()
+        val model = e.model.lowercase()
+        val name = e.name.lowercase()
+        return when {
+            code == q || model == q -> 0
+            name == q -> 1
+            code.startsWith(q) || model.startsWith(q) -> 2
+            name.startsWith(q) -> 3
+            e.marketing.lowercase().startsWith(q) -> 4
+            else -> 5
+        }
+    }
+
     private fun load(): List<CatalogEntry> {
         val csv: String? = try { loadCsv() } catch (e: Exception) { null }
         if (csv == null) return emptyList()
+        val parsed = parseAll(csv)
+        return if (parsed.isNotEmpty()) parsed else emptyList()
+    }
+
+    private fun parseAll(csv: String): List<CatalogEntry> {
+        val lines = csv.lineSequence()
+        val header = lines.firstOrNull()?.lowercase().orEmpty()
+        if (!header.contains(",") || !(header.contains("model") || header.contains("device"))) {
+            return emptyList()
+        }
         return csv.lineSequence().drop(1).mapNotNull { line ->
             if (line.isBlank()) return@mapNotNull null
             val c = parseLine(line)
@@ -80,13 +110,26 @@ class DeviceCatalog(
     private fun loadCsv(): String? {
         val f = cacheFile
         val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS
-        if (fresh) return f.readText()
+        if (fresh) {
+            val cached = f.readText()
+            if (isValidCsv(cached)) return cached
+        }
         val downloaded = try { download() } catch (e: Exception) { null }
-        if (downloaded != null) {
+        if (downloaded != null && isValidCsv(downloaded)) {
             f.writeText(downloaded)
             return downloaded
         }
-        return if (f.exists()) f.readText() else null
+        return if (f.exists()) f.readText().takeIf { isValidCsv(it) } else null
+    }
+
+    /** Protects the 30-day cache against captive portal HTML pages or truncated downloads. */
+    private fun isValidCsv(text: String): Boolean {
+        val trimmed = text.trimStart()
+        if (trimmed.isEmpty() || trimmed.startsWith("<")) return false
+        val firstLine = trimmed.lineSequence().firstOrNull()?.lowercase().orEmpty()
+        if (!firstLine.contains(",")) return false
+        if (!(firstLine.contains("model") || firstLine.contains("device"))) return false
+        return trimmed.lineSequence().drop(1).take(500).count() >= 200
     }
 
     private fun download(): String? {

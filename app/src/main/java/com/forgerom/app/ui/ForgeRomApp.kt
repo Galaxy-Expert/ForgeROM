@@ -2,6 +2,8 @@ package com.forgerom.app.ui
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -33,13 +35,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,7 +77,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.forgerom.app.ActiveDownload
 import com.forgerom.app.AppMode
+import com.forgerom.app.DownloadPhase
+import com.forgerom.app.HashStatus
+import com.forgerom.app.InstallRequest
+import com.forgerom.app.MainViewModel
 import com.forgerom.app.R
 import com.forgerom.app.ReportBuilder
 import com.forgerom.app.Screen
@@ -89,7 +100,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-/** All user actions in one place, so the screens stay easy to read. */
+/** All user actions in one place, so the screens stay easy to read. Kept binary/source compatible with MainActivity. */
 class Actions(
     val onSearch: () -> Unit,
     val onOpenPicker: () -> Unit,
@@ -117,6 +128,7 @@ class Actions(
 
 @Composable
 fun ForgeRomApp(state: UiState, a: Actions) {
+    val vm: MainViewModel = viewModel()
     BackHandler(enabled = state.screen == Screen.PICKER || state.screen == Screen.SETTINGS || state.screen == Screen.GUIDE || state.screen == Screen.DETAILS) {
         when (state.screen) {
             Screen.PICKER -> a.onClosePicker()
@@ -136,7 +148,7 @@ fun ForgeRomApp(state: UiState, a: Actions) {
     ) { screen ->
         when (screen) {
             Screen.ONBOARDING -> OnboardingScreen(state.rootChecking, a.onSetLanguage, a.onCompleteOnboarding)
-            Screen.MAIN -> MainScreen(state, a)
+            Screen.MAIN -> MainScreen(state, a, vm)
             Screen.PICKER -> PickerScreen(state, a)
             Screen.SETTINGS -> SettingsScreen(state, a)
             Screen.GUIDE -> GuideScreen(a.onCloseGuide, a.onOpenDetails)
@@ -148,7 +160,12 @@ fun ForgeRomApp(state: UiState, a: Actions) {
 // ───────────────────────── Main screen ─────────────────────────
 
 @Composable
-private fun MainScreen(state: UiState, a: Actions) {
+private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
+    var confirmReboot by remember { mutableStateOf(false) }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.onLocalZipPicked(uri)
+    }
+
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { inner ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
@@ -163,12 +180,43 @@ private fun MainScreen(state: UiState, a: Actions) {
             }
             state.notice?.let { n ->
                 item {
+                    val base = stringResource(n.res)
+                    val msg = if (n.detail.isNotBlank()) "$base\n${n.detail}" else base
                     Box(Modifier.h()) {
-                        InfoCard(stringResource(n.res), if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, a.onDismissNotice)
+                        InfoCard(msg, if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, a.onDismissNotice)
                     }
                 }
             }
             item { Box(Modifier.h()) { ModeBanner(state.mode) } }
+
+            state.activeDownload?.let { dl ->
+                item {
+                    Box(Modifier.h()) {
+                        DownloadProgressCard(
+                            dl = dl,
+                            isRootMode = state.mode == AppMode.ROOT,
+                            onVerify = vm::verifyActiveDownload,
+                            onInstall = vm::openInstallForDownload,
+                            onDismiss = vm::dismissDownload
+                        )
+                    }
+                }
+            }
+
+            if (state.mode == AppMode.ROOT) {
+                item {
+                    Box(Modifier.h()) {
+                        RootToolsCard(
+                            state = state,
+                            onPickZip = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                            onRebootRecovery = { confirmReboot = true },
+                            onRefreshProbe = vm::refreshOrsProbe,
+                            onClearScript = vm::cancelQueuedScript
+                        )
+                    }
+                }
+            }
+
             item { Box(Modifier.h()) { DeviceCard(state, a.onOpenPicker, a.onUseDetected, a.onSearch, a.onOpenDetails) } }
             item {
                 Box(Modifier.h()) {
@@ -197,6 +245,17 @@ private fun MainScreen(state: UiState, a: Actions) {
                     Column(Modifier.h(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         InfoCard(stringResource(e.res, e.detail), InfoStyle.ERROR)
                         ReportButton(state)
+                    }
+                }
+            }
+
+            if (state.failedSources.isNotEmpty() && !state.searching) {
+                item {
+                    Box(Modifier.h()) {
+                        InfoCard(
+                            stringResource(R.string.partial_source_warning, state.failedSources.joinToString(", ")),
+                            InfoStyle.INFO
+                        )
                     }
                 }
             }
@@ -238,6 +297,232 @@ private fun MainScreen(state: UiState, a: Actions) {
             item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
         }
     }
+
+    state.installRequest?.let { req ->
+        InstallConfirmDialog(
+            req = req,
+            busy = state.installBusy,
+            onDismiss = vm::dismissInstallRequest,
+            onConfirm = vm::confirmOrsInstall
+        )
+    }
+
+    if (confirmReboot) {
+        AlertDialog(
+            onDismissRequest = { confirmReboot = false },
+            title = { Text(stringResource(R.string.reboot_confirm_title)) },
+            text = { Text(stringResource(R.string.reboot_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = { confirmReboot = false; vm.rebootToRecovery() }) {
+                    Text(stringResource(R.string.reboot_recovery_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReboot = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadProgressCard(
+    dl: ActiveDownload,
+    isRootMode: Boolean,
+    onVerify: () -> Unit,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val (titleRes, container, content) = when {
+        dl.phase == DownloadPhase.FAILED -> Triple(R.string.dl_status_failed, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        dl.hashStatus == HashStatus.MISMATCH -> Triple(R.string.dl_hash_mismatch, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        dl.hashStatus == HashStatus.VERIFIED -> Triple(R.string.dl_hash_verified, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        dl.phase == DownloadPhase.SUCCESSFUL -> Triple(R.string.dl_status_done, MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.onSurface)
+        dl.phase == DownloadPhase.PAUSED -> Triple(R.string.dl_status_paused, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Triple(R.string.dl_status_running, MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.onSurface)
+    }
+
+    Card(
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = container),
+        modifier = Modifier.fillMaxWidth().animateContentSize()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(titleRes), fontWeight = FontWeight.SemiBold, color = content)
+            Text(dl.fileName, style = MaterialTheme.typography.bodySmall, color = content)
+
+            if (dl.phase == DownloadPhase.PENDING || dl.phase == DownloadPhase.RUNNING || dl.phase == DownloadPhase.PAUSED) {
+                val frac = if (dl.totalBytes > 0) (dl.downloadedBytes.toFloat() / dl.totalBytes.toFloat()).coerceIn(0f, 1f) else null
+                if (frac != null) {
+                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                    val doneText = Formatter.formatShortFileSize(context, dl.downloadedBytes)
+                    val totalText = Formatter.formatShortFileSize(context, dl.totalBytes)
+                    Text("$doneText / $totalText (${(frac * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall, color = content)
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                }
+            }
+
+            when (dl.hashStatus) {
+                HashStatus.VERIFYING -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.dl_hash_verifying), style = MaterialTheme.typography.bodySmall, color = content)
+                    }
+                }
+                HashStatus.VERIFIED -> {
+                    dl.computedSha256?.let {
+                        Text(stringResource(R.string.download_checksum, it.take(24) + "…"), style = MaterialTheme.typography.bodySmall, color = content)
+                    }
+                }
+                HashStatus.MISMATCH -> {
+                    Text(stringResource(R.string.dl_hash_mismatch_desc), style = MaterialTheme.typography.bodySmall, color = content)
+                }
+                HashStatus.UNAVAILABLE -> {
+                    Text(stringResource(R.string.dl_hash_unavailable), style = MaterialTheme.typography.bodySmall, color = content)
+                }
+                HashStatus.ERROR -> {
+                    Text(stringResource(R.string.dl_hash_error), style = MaterialTheme.typography.bodySmall, color = content)
+                }
+                HashStatus.NONE -> Unit
+            }
+
+            if (dl.validZipHeader == false) {
+                Text(stringResource(R.string.install_bad_zip_header), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (dl.phase == DownloadPhase.SUCCESSFUL) {
+                    if (isRootMode && dl.hashStatus != HashStatus.MISMATCH && dl.hashStatus != HashStatus.VERIFYING) {
+                        Button(onClick = onInstall) { Text(stringResource(R.string.install_in_recovery)) }
+                    }
+                    if (dl.hashStatus != HashStatus.VERIFYING) {
+                        FilledTonalButton(onClick = onVerify) { Text(stringResource(R.string.dl_verify_again)) }
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.crash_dismiss)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RootToolsCard(
+    state: UiState,
+    onPickZip: () -> Unit,
+    onRebootRecovery: () -> Unit,
+    onRefreshProbe: () -> Unit,
+    onClearScript: () -> Unit
+) {
+    val probe = state.orsProbe
+    Card(
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth().animateContentSize()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.root_tools_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                when {
+                    probe == null -> stringResource(R.string.ors_status_checking)
+                    probe.ready -> stringResource(R.string.ors_status_ready, probe.writableDir!!)
+                    else -> stringResource(R.string.ors_status_unavailable)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (probe?.ready == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            if (!probe?.queuedScript.isNullOrBlank()) {
+                Text(
+                    stringResource(R.string.ors_queued_summary, probe!!.queuedScript!!),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = onPickZip) { Text(stringResource(R.string.pick_local_zip)) }
+                FilledTonalButton(onClick = onRebootRecovery) { Text(stringResource(R.string.reboot_recovery_button)) }
+                if (!probe?.queuedScript.isNullOrBlank()) {
+                    OutlinedButton(onClick = onClearScript) { Text(stringResource(R.string.ors_clear_button)) }
+                }
+                TextButton(onClick = onRefreshProbe) { Text(stringResource(R.string.details_refresh)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallConfirmDialog(
+    req: InstallRequest,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (path: String, rebootNow: Boolean) -> Unit
+) {
+    var path by remember(req.initialPath) { mutableStateOf(req.initialPath) }
+    var confirmedRecovery by remember { mutableStateOf(false) }
+    val needsUnverifiedAck = req.hashStatus != HashStatus.VERIFIED
+    var ackUnverified by remember { mutableStateOf(false) }
+    val canSubmit = !busy &&
+        confirmedRecovery &&
+        (!needsUnverifiedAck || ackUnverified) &&
+        req.hashStatus != HashStatus.MISMATCH &&
+        path.trim().startsWith("/") &&
+        path.trim().lowercase().endsWith(".zip")
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.install_dialog_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(req.fileName, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.install_dialog_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.install_dialog_encrypted_note), style = MaterialTheme.typography.bodySmall)
+                if (req.validZipHeader == false) {
+                    Text(stringResource(R.string.install_bad_zip_header), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    label = { Text(stringResource(R.string.install_path_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (path.contains(' ')) {
+                    Text(stringResource(R.string.install_space_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = confirmedRecovery, onCheckedChange = { confirmedRecovery = it })
+                    Text(stringResource(R.string.install_check_twrp), style = MaterialTheme.typography.bodySmall)
+                }
+                if (needsUnverifiedAck) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = ackUnverified, onCheckedChange = { ackUnverified = it })
+                        Text(stringResource(R.string.install_check_no_hash), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(enabled = canSubmit, onClick = { onConfirm(path, false) }) {
+                    Text(stringResource(R.string.install_queue_only))
+                }
+                Button(enabled = canSubmit, onClick = { onConfirm(path, true) }) {
+                    Text(stringResource(R.string.install_queue_reboot))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
 }
 
 @Composable
@@ -628,10 +913,8 @@ internal fun UiText.asString(): String {
     LocalConfiguration.current   // read it so the text is refreshed when the language changes
     val id = res ?: return raw.orEmpty()
     return try {
-        // Texts without arguments are not format strings: a plain "%" (like "80%") must never go through String.format.
         if (args.isEmpty()) context.getString(id) else context.getString(id, *args.toTypedArray())
     } catch (e: Exception) {
-        // A broken string (for example a bad translation) must never crash the app.
         runCatching { context.resources.getResourceEntryName(id) }.getOrDefault("")
     }
 }

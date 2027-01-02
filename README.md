@@ -111,5 +111,5 @@ Found a bug or want to suggest a feature for **v1.0**? Feel free to open an issu
 ForgeROM is licensed under the **GNU General Public License v3.0 (GPLv3)**. You are free to fork, modify, and redistribute the source code under the terms of GPLv3.
 
 However, under **Section 7 of GPLv3**, please note the following additional terms:
-- **Attribution:** Forks and derivative works must preserve the original copyright notice and clearly credit the original project (**ForgeROM**) and author (**Muratcan Yücepur / Azeno42**) with a link back to this repository.
+- **Attribution:** Forks and derivative works must preserve the original copyright notice and clearly credit the original project (**ForgeROM**) and author (**[Muratcan Yücepur / Galaxy-Expert](https://github.com/Galaxy-Expert)**) with a link back to this repository.
 - **Name & Branding:** The **ForgeROM** name, logo, app icon, and banner are **not** licensed under GPLv3. Forks and redistributed modified builds must use a different name and icon so they are not misrepresented as the official release.

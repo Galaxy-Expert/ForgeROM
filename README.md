@@ -83,6 +83,10 @@ ForgeROM runs in two clear modes so you always stay in control:
         <img src="res/Settings_ss.jpg" width="230" alt="Settings Screen" /><br />
         <sub><b>Settings</b></sub>
       </td>
+      <td align="center">
+        <img src="res/Install_ss.jpg" width="230" alt="Install Screen" /><br />
+        <sub><b>Installing Menu</b></sub>
+      </td>
     </tr>
   </table>
 </div>

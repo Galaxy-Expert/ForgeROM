@@ -15,10 +15,19 @@ import androidx.annotation.StringRes
 import com.forgerom.app.R
 import com.forgerom.app.RootManager
 import com.forgerom.app.ai.UiText
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 enum class CheckStatus { OK, WARN, INFO, UNKNOWN }
+
+enum class RomMatchType { SAME_ROM, DIFFERENT_ROM, UNKNOWN }
+
+data class ExternalSdInfo(
+    val rootPath: String,
+    val downloadDir: File,
+    val freeBytes: Long
+)
 
 data class PhoneCheck(
     @StringRes val title: Int,
@@ -29,12 +38,18 @@ data class PhoneCheck(
 
 data class PhoneInfo(
     val checks: List<PhoneCheck>,
-    val technical: Map<String, String>   // label/property -> value, in English, for copying and reports
+    val technical: Map<String, String>,  // label/property -> value, in English, for copying and reports
+    val isEncrypted: Boolean? = null,
+    val cryptoState: String? = null,
+    val cryptoType: String? = null,
+    val currentRomFamily: String? = null,
+    val currentRomLabel: String? = null,
+    val externalSd: ExternalSdInfo? = null
 ) {
     val reportText: String get() = technical.entries.joinToString("\n") { "${it.key}: ${it.value}" }
 }
 
-/** Reads a few settings from this phone to see whether it is ready for a custom ROM. It never changes anything. */
+/** Reads device readiness info without root (unless [checkRootRecovery] is explicitly requested). Never modifies anything. */
 object PhoneChecker {
     private const val MIN_BATTERY = 80
     private const val MIN_FREE_BYTES = 8L * 1024 * 1024 * 1024
@@ -99,6 +114,31 @@ object PhoneChecker {
         }
         tech["Free storage"] = free?.let { "${it / (1024 * 1024)} MB" } ?: "n/a"
 
+        // ---- Removable microSD detection (rootless, app-specific Downloads folder) ----
+        val externalSd = findExternalSd(context)
+        tech["External SD"] = externalSd?.let { "${it.rootPath} (${it.freeBytes / (1024 * 1024)} MB free)" } ?: "none"
+
+        // ---- Device encryption (rootless via getprop) ----
+        val cryptoState = p("ro.crypto.state")
+        val cryptoType = p("ro.crypto.type")
+        val isEncrypted: Boolean? = when (cryptoState?.lowercase()) {
+            "encrypted" -> true
+            "unencrypted", "unsupported" -> false
+            else -> null
+        }
+        checks += when (isEncrypted) {
+            true -> {
+                val label = when (cryptoType?.lowercase()) {
+                    "file" -> UiText.res(R.string.value_encrypted_fbe)
+                    "block" -> UiText.res(R.string.value_encrypted_fde)
+                    else -> UiText.res(R.string.value_encrypted)
+                }
+                PhoneCheck(R.string.check_encryption, CheckStatus.WARN, label, UiText.res(R.string.hint_encrypted))
+            }
+            false -> PhoneCheck(R.string.check_encryption, CheckStatus.OK, UiText.res(R.string.value_unencrypted))
+            null -> PhoneCheck(R.string.check_encryption, CheckStatus.UNKNOWN, UiText.res(R.string.value_unknown))
+        }
+
         // ---- Developer options and USB debugging ----
         fun setting(name: String): Boolean? =
             try { Settings.Global.getInt(context.contentResolver, name) != 0 } catch (e: Exception) { null }
@@ -156,6 +196,30 @@ object PhoneChecker {
             checks += PhoneCheck(R.string.check_slot, CheckStatus.INFO, UiText.raw(slot))
         }
 
+        // ---- Current ROM / OS identification (rootless, used to warn on cross-ROM switches) ----
+        val lineageVer = p("ro.lineage.version")
+        val crdroidVer = p("ro.crdroid.version")
+        val evoVer = p("ro.evolution.version") ?: p("ro.evolution.build.version")
+        val pixelOsVer = p("ro.pixelos.version")
+        val modVersion = p("ro.modversion")
+        val oneUiVer = p("ro.build.version.oneui")
+        val miuiVer = p("ro.miui.ui.version.name") ?: p("ro.mi.os.version.name")
+        val displayId = p("ro.build.display.id")
+        val (romFamily, romLabel) = detectCurrentRom(
+            lineageVer = lineageVer,
+            crdroidVer = crdroidVer,
+            evoVer = evoVer,
+            pixelOsVer = pixelOsVer,
+            modVersion = modVersion,
+            oneUiVer = oneUiVer,
+            miuiVer = miuiVer,
+            displayId = displayId
+        )
+        tech["Detected OS"] = romLabel ?: "unknown"
+        if (romLabel != null) {
+            checks += PhoneCheck(R.string.check_current_rom, CheckStatus.INFO, UiText.raw(romLabel))
+        }
+
         // ---- Optional OpenRecoveryScript check (only when root mode is already granted) ----
         if (checkRootRecovery) {
             val probe = RootManager.probeOpenRecoveryScript()
@@ -195,7 +259,93 @@ object PhoneChecker {
         }
         tech["Connection"] = if (onWifi) "wifi" else if (caps != null) "mobile" else "offline"
 
-        return PhoneInfo(checks, tech)
+        return PhoneInfo(
+            checks = checks,
+            technical = tech,
+            isEncrypted = isEncrypted,
+            cryptoState = cryptoState,
+            cryptoType = cryptoType,
+            currentRomFamily = romFamily,
+            currentRomLabel = romLabel,
+            externalSd = externalSd
+        )
+    }
+
+    /** Finds a mounted removable microSD card's app-specific Download directory without needing root. */
+    fun findExternalSd(context: Context): ExternalSdInfo? {
+        return try {
+        val dirs = context.getExternalFilesDirs(Environment.DIRECTORY_DOWNLOADS)
+        for (dir in dirs) {
+            if (dir == null) continue
+            val removable = try { Environment.isExternalStorageRemovable(dir) } catch (_: Exception) { false }
+            val mounted = try { Environment.getExternalStorageState(dir) == Environment.MEDIA_MOUNTED } catch (_: Exception) { false }
+            if (!removable || !mounted) continue
+            val abs = dir.absolutePath
+            val idx = abs.indexOf("/Android/data/")
+            if (idx <= 0) continue
+            val rootPath = abs.substring(0, idx)
+            if (!dir.exists()) dir.mkdirs()
+            val free = try {
+                StatFs(if (dir.exists()) dir.path else rootPath).availableBytes
+            } catch (_: Exception) {
+                0L
+            }
+            if (free > 0L) {
+                return ExternalSdInfo(rootPath = rootPath, downloadDir = dir, freeBytes = free)
+            }
+        }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Identifies the running ROM family (custom ROM or OEM stock skin) from system properties. */
+    fun detectCurrentRom(
+        lineageVer: String?,
+        crdroidVer: String?,
+        evoVer: String?,
+        pixelOsVer: String?,
+        modVersion: String?,
+        oneUiVer: String?,
+        miuiVer: String?,
+        displayId: String?
+    ): Pair<String?, String?> {
+        val combined = listOfNotNull(modVersion, displayId).joinToString(" ").lowercase()
+        return when {
+            !crdroidVer.isNullOrBlank() || combined.contains("crdroid") -> "crdroid" to "crDroid"
+            !evoVer.isNullOrBlank() || combined.contains("evolution") -> "evolutionx" to "Evolution X"
+            !pixelOsVer.isNullOrBlank() || combined.contains("pixelos") -> "pixelos" to "PixelOS"
+            !lineageVer.isNullOrBlank() || combined.contains("lineage") -> "lineageos" to "LineageOS"
+            !oneUiVer.isNullOrBlank() -> "stock_oneui" to "Samsung One UI"
+            !miuiVer.isNullOrBlank() -> "stock_miui" to "MIUI / HyperOS"
+            else -> null to null
+        }
+    }
+
+    /** Extracts a known ROM family from a zip filename or download URL (returns null for recovery/addon zips). */
+    fun detectRomFamilyFromTarget(text: String): Pair<String?, String?> {
+        val s = text.lowercase()
+        return when {
+            s.contains("crdroid") -> "crdroid" to "crDroid"
+            s.contains("evolution") || s.contains("evox") -> "evolutionx" to "Evolution X"
+            s.contains("pixelos") || s.contains("pixel_os") || s.contains("pixel-os") -> "pixelos" to "PixelOS"
+            s.contains("lineage") -> "lineageos" to "LineageOS"
+            else -> null to null
+        }
+    }
+
+    /** Compares the currently installed OS with a target ROM zip/URL to warn against unsafe dirty flashes. */
+    fun matchRom(phone: PhoneInfo?, targetText: String): Triple<RomMatchType, String?, String?> {
+        val currentFamily = phone?.currentRomFamily
+        val currentLabel = phone?.currentRomLabel
+        val (targetFamily, targetLabel) = detectRomFamilyFromTarget(targetText)
+        val match = when {
+            targetFamily == null || currentFamily == null -> RomMatchType.UNKNOWN
+            targetFamily == currentFamily -> RomMatchType.SAME_ROM
+            else -> RomMatchType.DIFFERENT_ROM
+        }
+        return Triple(match, currentLabel, targetLabel)
     }
 
     /** Reads a system property with a real bounded timeout so a stuck command can never hang the UI. */

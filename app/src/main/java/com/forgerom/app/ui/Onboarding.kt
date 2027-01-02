@@ -2,6 +2,8 @@ package com.forgerom.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,17 +38,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.forgerom.app.AppMode
+import com.forgerom.app.Notice
 import com.forgerom.app.R
+import com.forgerom.app.RootStatus
 import com.forgerom.app.UiState
 
 /** First-launch screen: language + mode (suggestion / root). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OnboardingScreen(
     checking: Boolean,
     onSetLanguage: (String) -> Unit,
-    onContinue: (AppMode) -> Unit
+    onContinue: (AppMode) -> Unit,
+    notice: Notice? = null,
+    rootStatus: RootStatus = RootStatus.UNKNOWN,
+    onOpenRootManager: () -> Unit = {},
+    onDismissNotice: () -> Unit = {}
 ) {
     var selected by remember { mutableStateOf(AppMode.SUGGEST) }
+    val showManager = rootStatus == RootStatus.DENIED || rootStatus == RootStatus.TIMEOUT || rootStatus == RootStatus.ERROR
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -65,6 +75,21 @@ internal fun OnboardingScreen(
                 ModeSection(selected, enabled = !checking) { selected = it }
                 Text(stringResource(R.string.onb_warning), style = MaterialTheme.typography.bodySmall)
                 if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
+                notice?.let { n ->
+                    val base = stringResource(n.res)
+                    val msg = if (n.detail.isNotBlank()) "$base\n${n.detail}" else base
+                    InfoCard(msg, if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, onDismiss = onDismissNotice)
+                    if (showManager || n.showRootManagerAction) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onOpenRootManager, shape = RoundedCornerShape(16.dp)) {
+                                Text(stringResource(R.string.root_open_manager))
+                            }
+                            TextButton(onClick = { onContinue(AppMode.SUGGEST) }) {
+                                Text(stringResource(R.string.onb_continue_suggest))
+                            }
+                        }
+                    }
+                }
                 Button(
                     onClick = { onContinue(selected) },
                     enabled = !checking,
@@ -82,9 +107,23 @@ internal fun OnboardingScreen(
     }
 }
 
-/** Settings: change language and mode later. */
+/** Settings: change language and mode later, inspect root status, open root manager. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(state: UiState, a: Actions) {
+internal fun SettingsScreen(
+    state: UiState,
+    a: Actions,
+    onOpenRootManager: () -> Unit = {}
+) {
+    val showRootControls = state.mode == AppMode.ROOT ||
+        state.rootStatus == RootStatus.DENIED ||
+        state.rootStatus == RootStatus.TIMEOUT ||
+        state.rootStatus == RootStatus.ERROR ||
+        state.rootStatus == RootStatus.NOT_FOUND
+    val showOpenManager = state.rootStatus == RootStatus.DENIED ||
+        state.rootStatus == RootStatus.TIMEOUT ||
+        state.rootStatus == RootStatus.ERROR
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             GradientHeader {
@@ -108,14 +147,37 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
                     Text(stringResource(R.string.onb_root_requesting), style = MaterialTheme.typography.bodySmall)
                 }
-                if (state.mode == AppMode.ROOT) {
-                    if (state.rootGranted) Text(stringResource(R.string.root_granted), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    OutlinedButton(onClick = a.onRecheckRoot, enabled = !state.rootChecking, shape = RoundedCornerShape(16.dp)) {
-                        Text(stringResource(R.string.root_recheck))
+                if (showRootControls) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.rootGranted) {
+                            Text(
+                                stringResource(R.string.root_granted),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else if (state.rootDetail.isNotBlank()) {
+                            Text(
+                                state.rootDetail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(onClick = a.onRecheckRoot, enabled = !state.rootChecking, shape = RoundedCornerShape(16.dp)) {
+                                Text(stringResource(R.string.root_recheck))
+                            }
+                            if (showOpenManager) {
+                                OutlinedButton(onClick = onOpenRootManager, shape = RoundedCornerShape(16.dp)) {
+                                    Text(stringResource(R.string.root_open_manager))
+                                }
+                            }
+                        }
                     }
                 }
                 state.notice?.let { n ->
-                    InfoCard(stringResource(n.res), if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, onDismiss = a.onDismissNotice)
+                    val base = stringResource(n.res)
+                    val msg = if (n.detail.isNotBlank()) "$base\n${n.detail}" else base
+                    InfoCard(msg, if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, onDismiss = a.onDismissNotice)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {

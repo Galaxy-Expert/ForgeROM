@@ -1,6 +1,10 @@
 package com.forgerom.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +55,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -96,6 +101,8 @@ import com.forgerom.app.ai.RecoveryItem
 import com.forgerom.app.ai.RomItem
 import com.forgerom.app.ai.UiText
 import com.forgerom.app.device.CatalogEntry
+import com.forgerom.app.device.PhoneInfo
+import com.forgerom.app.device.RomMatchType
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
@@ -147,13 +154,36 @@ fun ForgeRomApp(state: UiState, a: Actions) {
         label = "screen"
     ) { screen ->
         when (screen) {
-            Screen.ONBOARDING -> OnboardingScreen(state.rootChecking, a.onSetLanguage, a.onCompleteOnboarding)
+            Screen.ONBOARDING -> OnboardingScreen(
+                checking = state.rootChecking,
+                onSetLanguage = a.onSetLanguage,
+                onContinue = a.onCompleteOnboarding,
+                notice = state.notice,
+                rootStatus = state.rootStatus,
+                onOpenRootManager = vm::openRootManager,
+                onDismissNotice = a.onDismissNotice
+            )
             Screen.MAIN -> MainScreen(state, a, vm)
             Screen.PICKER -> PickerScreen(state, a)
-            Screen.SETTINGS -> SettingsScreen(state, a)
+            Screen.SETTINGS -> SettingsScreen(state, a, onOpenRootManager = vm::openRootManager)
             Screen.GUIDE -> GuideScreen(a.onCloseGuide, a.onOpenDetails)
             Screen.DETAILS -> DetailsScreen(state, a)
         }
+    }
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String, toastText: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+}
+
+private fun formatEta(seconds: Long): String {
+    val s = seconds.coerceAtLeast(1L)
+    return when {
+        s < 60L -> "${s}s"
+        s < 3600L -> "${s / 60}m ${s % 60}s"
+        else -> "${s / 3600}h ${(s % 3600) / 60}m"
     }
 }
 
@@ -164,6 +194,10 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
     var confirmReboot by remember { mutableStateOf(false) }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onLocalZipPicked(uri)
+    }
+
+    LaunchedEffect(Unit) {
+        vm.onMainVisible()
     }
 
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { inner ->
@@ -182,8 +216,18 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
                 item {
                     val base = stringResource(n.res)
                     val msg = if (n.detail.isNotBlank()) "$base\n${n.detail}" else base
-                    Box(Modifier.h()) {
+                    Column(Modifier.h(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         InfoCard(msg, if (n.positive) InfoStyle.POSITIVE else InfoStyle.ERROR, a.onDismissNotice)
+                        if (n.showRootManagerAction) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = vm::openRootManager, shape = RoundedCornerShape(16.dp)) {
+                                    Text(stringResource(R.string.root_open_manager))
+                                }
+                                TextButton(onClick = a.onRecheckRoot) {
+                                    Text(stringResource(R.string.root_recheck))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -195,8 +239,11 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
                         DownloadProgressCard(
                             dl = dl,
                             isRootMode = state.mode == AppMode.ROOT,
+                            isEncrypted = state.phone?.isEncrypted,
                             onVerify = vm::verifyActiveDownload,
                             onInstall = vm::openInstallForDownload,
+                            onCancel = { vm.cancelDownload() },
+                            onRetry = vm::retryDownload,
                             onDismiss = vm::dismissDownload
                         )
                     }
@@ -277,7 +324,17 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
                     } else {
                         item { Box(Modifier.h()) { SectionTitle(stringResource(R.string.section_roms)) } }
                         if (r.roms.isEmpty()) item { Box(Modifier.h()) { Text(stringResource(R.string.no_roms)) } }
-                        itemsIndexed(r.roms) { i, rom -> Box(Modifier.h()) { Appear(i) { RomCard(rom, a.onDownload) } } }
+                        itemsIndexed(r.roms) { i, rom ->
+                            Box(Modifier.h()) {
+                                Appear(i) {
+                                    RomCard(
+                                        rom = rom,
+                                        phone = state.phone,
+                                        onDownload = { dl, useSd -> vm.downloadTo(dl, useExternalSd = useSd) }
+                                    )
+                                }
+                            }
+                        }
 
                         item { Box(Modifier.h()) { SectionTitle(stringResource(R.string.section_recoveries)) } }
                         if (r.recoveries.isEmpty()) item { Box(Modifier.h()) { Text(stringResource(R.string.no_recoveries)) } }
@@ -303,7 +360,8 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
             req = req,
             busy = state.installBusy,
             onDismiss = vm::dismissInstallRequest,
-            onConfirm = vm::confirmOrsInstall
+            onConfirm = vm::confirmOrsInstall,
+            onManualCopyReboot = vm::rebootForManualInstall
         )
     }
 
@@ -329,11 +387,15 @@ private fun MainScreen(state: UiState, a: Actions, vm: MainViewModel) {
 private fun DownloadProgressCard(
     dl: ActiveDownload,
     isRootMode: Boolean,
+    isEncrypted: Boolean?,
     onVerify: () -> Unit,
     onInstall: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val copiedMsg = stringResource(R.string.path_copied)
     val (titleRes, container, content) = when {
         dl.phase == DownloadPhase.FAILED -> Triple(R.string.dl_status_failed, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         dl.hashStatus == HashStatus.MISMATCH -> Triple(R.string.dl_hash_mismatch, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
@@ -349,7 +411,16 @@ private fun DownloadProgressCard(
         modifier = Modifier.fillMaxWidth().animateContentSize()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(titleRes), fontWeight = FontWeight.SemiBold, color = content)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(titleRes), fontWeight = FontWeight.SemiBold, color = content)
+                Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
+                    Text(
+                        stringResource(if (dl.usedExternalSd) R.string.dl_dest_sd_short else R.string.dl_dest_internal_short),
+                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
             Text(dl.fileName, style = MaterialTheme.typography.bodySmall, color = content)
 
             if (dl.phase == DownloadPhase.PENDING || dl.phase == DownloadPhase.RUNNING || dl.phase == DownloadPhase.PAUSED) {
@@ -358,10 +429,34 @@ private fun DownloadProgressCard(
                     LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().clip(CircleShape))
                     val doneText = Formatter.formatShortFileSize(context, dl.downloadedBytes)
                     val totalText = Formatter.formatShortFileSize(context, dl.totalBytes)
-                    Text("$doneText / $totalText (${(frac * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall, color = content)
+                    val pct = (frac * 100).toInt()
+                    val speedEta = buildString {
+                        if (dl.speedBytesPerSec > 0) {
+                            append(" · ")
+                            append(Formatter.formatShortFileSize(context, dl.speedBytesPerSec))
+                            append("/s")
+                        }
+                        dl.etaSeconds?.let { eta ->
+                            append(" · ")
+                            append(context.getString(R.string.dl_eta_fmt, formatEta(eta)))
+                        }
+                    }
+                    Text("$doneText / $totalText ($pct%)$speedEta", style = MaterialTheme.typography.bodySmall, color = content)
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                    if (dl.downloadedBytes > 0) {
+                        val doneText = Formatter.formatShortFileSize(context, dl.downloadedBytes)
+                        Text(doneText, style = MaterialTheme.typography.bodySmall, color = content)
+                    }
                 }
+            }
+
+            if (dl.phase == DownloadPhase.SUCCESSFUL && isEncrypted == true && !dl.usedExternalSd) {
+                Text(
+                    stringResource(R.string.dl_encrypted_internal_tip),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
             }
 
             when (dl.hashStatus) {
@@ -393,15 +488,31 @@ private fun DownloadProgressCard(
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (dl.phase == DownloadPhase.SUCCESSFUL) {
-                    if (isRootMode && dl.hashStatus != HashStatus.MISMATCH && dl.hashStatus != HashStatus.VERIFYING) {
-                        Button(onClick = onInstall) { Text(stringResource(R.string.install_in_recovery)) }
+                when (dl.phase) {
+                    DownloadPhase.PENDING, DownloadPhase.RUNNING, DownloadPhase.PAUSED -> {
+                        OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.dl_cancel_button)) }
                     }
-                    if (dl.hashStatus != HashStatus.VERIFYING) {
-                        FilledTonalButton(onClick = onVerify) { Text(stringResource(R.string.dl_verify_again)) }
+                    DownloadPhase.FAILED -> {
+                        if (dl.url.isNotBlank()) {
+                            Button(onClick = onRetry) { Text(stringResource(R.string.dl_retry_button)) }
+                        }
+                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.crash_dismiss)) }
+                    }
+                    DownloadPhase.SUCCESSFUL -> {
+                        if (isRootMode && dl.hashStatus != HashStatus.MISMATCH && dl.hashStatus != HashStatus.VERIFYING) {
+                            Button(onClick = onInstall) { Text(stringResource(R.string.install_in_recovery)) }
+                        }
+                        if (dl.hashStatus != HashStatus.VERIFYING) {
+                            FilledTonalButton(onClick = onVerify) { Text(stringResource(R.string.dl_verify_again)) }
+                        }
+                        dl.localPath?.let { path ->
+                            TextButton(onClick = { copyToClipboard(context, "zip_path", path, copiedMsg) }) {
+                                Text(stringResource(R.string.copy_path_button))
+                            }
+                        }
+                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.crash_dismiss)) }
                     }
                 }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.crash_dismiss)) }
             }
         }
     }
@@ -457,33 +568,131 @@ private fun InstallConfirmDialog(
     req: InstallRequest,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (path: String, rebootNow: Boolean) -> Unit
+    onConfirm: (path: String, rebootNow: Boolean, wipeData: Boolean) -> Unit,
+    onManualCopyReboot: () -> Unit
 ) {
+    val context = LocalContext.current
+    val copiedMsg = stringResource(R.string.path_copied)
+
     var path by remember(req.initialPath) { mutableStateOf(req.initialPath) }
     var confirmedRecovery by remember { mutableStateOf(false) }
     val needsUnverifiedAck = req.hashStatus != HashStatus.VERIFIED
     var ackUnverified by remember { mutableStateOf(false) }
-    val canSubmit = !busy &&
+    var wipeData by remember { mutableStateOf(false) }
+    var overrideCrossRom by remember { mutableStateOf(false) }
+
+    val isCrossRom = req.romMatch == RomMatchType.DIFFERENT_ROM
+    val pathLooksInternal = path.trim().startsWith("/sdcard/") || path.trim().startsWith("/storage/emulated/")
+    val pathLooksExternalSd = path.trim().startsWith("/storage/") && !path.trim().startsWith("/storage/emulated/")
+
+    val validPath = path.trim().startsWith("/") && path.trim().lowercase().endsWith(".zip")
+    val canQueueOrs = !busy &&
+        (!isCrossRom || overrideCrossRom) &&
         confirmedRecovery &&
         (!needsUnverifiedAck || ackUnverified) &&
         req.hashStatus != HashStatus.MISMATCH &&
-        path.trim().startsWith("/") &&
-        path.trim().lowercase().endsWith(".zip")
+        validPath
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.install_dialog_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (isCrossRom) R.string.install_dialog_title_clean else R.string.install_dialog_title
+                )
+            )
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(req.fileName, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.install_dialog_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                Text(stringResource(R.string.install_dialog_encrypted_note), style = MaterialTheme.typography.bodySmall)
+
+                // ---- Scenario banner: Same ROM / Different ROM / Unknown ----
+                when (req.romMatch) {
+                    RomMatchType.SAME_ROM -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.install_match_same,
+                                    req.currentRomLabel ?: "ROM"
+                                ),
+                                Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    RomMatchType.DIFFERENT_ROM -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    stringResource(
+                                        R.string.install_match_different_title,
+                                        req.currentRomLabel ?: "?",
+                                        req.targetRomLabel ?: "?"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    stringResource(R.string.install_match_different_steps),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                    RomMatchType.UNKNOWN -> {
+                        Text(
+                            stringResource(R.string.install_dialog_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                // ---- Encryption guidance ----
+                if (req.isEncrypted == true && pathLooksInternal) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            stringResource(R.string.install_encrypted_internal_warn),
+                            Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                } else if (req.isEncrypted == true && pathLooksExternalSd) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            stringResource(R.string.install_encrypted_sd_ok),
+                            Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                } else {
+                    Text(stringResource(R.string.install_dialog_encrypted_note), style = MaterialTheme.typography.bodySmall)
+                }
+
                 if (req.validZipHeader == false) {
                     Text(stringResource(R.string.install_bad_zip_header), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+
                 OutlinedTextField(
                     value = path,
                     onValueChange = { path = it },
@@ -491,31 +700,79 @@ private fun InstallConfirmDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                TextButton(
+                    onClick = { copyToClipboard(context, "zip_path", path.trim(), copiedMsg) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(stringResource(R.string.copy_path_button))
+                }
+
                 if (path.contains(' ')) {
                     Text(stringResource(R.string.install_space_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = confirmedRecovery, onCheckedChange = { confirmedRecovery = it })
-                    Text(stringResource(R.string.install_check_twrp), style = MaterialTheme.typography.bodySmall)
-                }
-                if (needsUnverifiedAck) {
+
+                Text(stringResource(R.string.install_autoreboot_note), style = MaterialTheme.typography.bodySmall)
+
+                if (isCrossRom) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = ackUnverified, onCheckedChange = { ackUnverified = it })
-                        Text(stringResource(R.string.install_check_no_hash), style = MaterialTheme.typography.bodySmall)
+                        Checkbox(checked = overrideCrossRom, onCheckedChange = { overrideCrossRom = it })
+                        Text(stringResource(R.string.install_override_cross_rom), style = MaterialTheme.typography.bodySmall)
                     }
                 }
+
+                if (!isCrossRom || overrideCrossRom) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmedRecovery, onCheckedChange = { confirmedRecovery = it })
+                        Text(stringResource(R.string.install_check_twrp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (needsUnverifiedAck) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = ackUnverified, onCheckedChange = { ackUnverified = it })
+                            Text(stringResource(R.string.install_check_no_hash), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    // Optional wipe data (default OFF, written AFTER install line, never Format Data)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = wipeData, onCheckedChange = { wipeData = it })
+                        Text(
+                            stringResource(R.string.install_check_wipe_data),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (wipeData) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (wipeData) {
+                        Text(
+                            stringResource(R.string.install_wipe_data_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
                 if (busy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
                 }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(enabled = canSubmit, onClick = { onConfirm(path, false) }) {
-                    Text(stringResource(R.string.install_queue_only))
+            if (isCrossRom && !overrideCrossRom) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        copyToClipboard(context, "zip_path", path.trim(), copiedMsg)
+                        onManualCopyReboot()
+                    }
+                ) {
+                    Text(stringResource(R.string.install_manual_copy_reboot))
                 }
-                Button(enabled = canSubmit, onClick = { onConfirm(path, true) }) {
-                    Text(stringResource(R.string.install_queue_reboot))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(enabled = canQueueOrs, onClick = { onConfirm(path, false, wipeData) }) {
+                        Text(stringResource(R.string.install_queue_only))
+                    }
+                    Button(enabled = canQueueOrs, onClick = { onConfirm(path, true, wipeData) }) {
+                        Text(stringResource(R.string.install_queue_reboot))
+                    }
                 }
             }
         },
@@ -617,6 +874,13 @@ private fun DeviceCard(
                     Text(stringResource(R.string.device_android, d.androidVersion, d.sdk), style = MaterialTheme.typography.bodySmall)
                     d.soc?.let { Text(stringResource(R.string.device_soc, it), style = MaterialTheme.typography.bodySmall) }
                 }
+            }
+            if (state.phone?.isEncrypted == true && state.manual == null) {
+                Text(
+                    stringResource(R.string.device_encrypted_badge),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onOpenPicker) { Text(stringResource(R.string.device_change)) }
@@ -775,10 +1039,18 @@ private fun StatusChip(status: String) {
 }
 
 @Composable
-private fun RomCard(rom: RomItem, onDownload: (DownloadInfo) -> Unit) {
+private fun RomCard(
+    rom: RomItem,
+    phone: PhoneInfo?,
+    onDownload: (DownloadInfo, useExternalSd: Boolean) -> Unit
+) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
+    val isEncrypted = phone?.isEncrypted == true
+    val sdInfo = phone?.externalSd
+    var saveToSd by remember(isEncrypted, sdInfo) { mutableStateOf(isEncrypted && sdInfo != null) }
+
     Card(
         shape = CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -814,11 +1086,43 @@ private fun RomCard(rom: RomItem, onDownload: (DownloadInfo) -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.download_confirm_text, dl.fileName, size))
+                    if (isEncrypted) {
+                        if (sdInfo != null) {
+                            val sdFree = Formatter.formatShortFileSize(context, sdInfo.freeBytes)
+                            Text(
+                                stringResource(R.string.download_encrypted_sd_choice, sdFree),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = saveToSd, onClick = { saveToSd = true })
+                                Text(stringResource(R.string.download_dest_sd), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = !saveToSd, onClick = { saveToSd = false })
+                                Text(stringResource(R.string.download_dest_internal), style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (saveToSd) {
+                                Text(
+                                    stringResource(R.string.download_sd_app_dir_note),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        } else {
+                            Text(
+                                stringResource(R.string.download_encrypted_no_sd_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
                     dl.sha256?.let { Text(stringResource(R.string.download_checksum, it), style = MaterialTheme.typography.bodySmall) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { confirm = false; onDownload(dl) }) { Text(stringResource(R.string.download_confirm_ok)) }
+                TextButton(onClick = { confirm = false; onDownload(dl, saveToSd && sdInfo != null) }) {
+                    Text(stringResource(R.string.download_confirm_ok))
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.action_cancel)) }

@@ -27,6 +27,13 @@ data class DownloadSnapshot(
         } else null
 }
 
+data class EnqueueResult(
+    val id: Long,
+    val targetPath: String,
+    val usedExternalSd: Boolean,
+    val fellBackToInternal: Boolean
+)
+
 /** Hands ROM files to Android's DownloadManager, tracks progress, and verifies SHA-256 digests. */
 object Downloader {
 
@@ -65,23 +72,68 @@ object Downloader {
         return ZipPathResolver.normalizeToSdcard(raw)
     }
 
-    /** Starts a download and returns its DownloadManager ID, or null on failure. */
-    fun enqueue(context: Context, url: String, fileName: String): Long? {
+    /**
+     * Enqueues a download into public Downloads or, when [externalSdDir] is supplied (e.g. encrypted device
+     * with a mounted microSD card), into that card's app-specific Downloads folder with safe fallback.
+     */
+    fun enqueueTo(
+        context: Context,
+        url: String,
+        fileName: String,
+        externalSdDir: File? = null
+    ): EnqueueResult? {
         if (!isAllowed(url)) return null
         val safe = safeFileName(fileName)
+        val manager = try {
+            context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        } catch (_: Exception) {
+            return null
+        }
+
+        if (externalSdDir != null) {
+            try {
+                if (!externalSdDir.exists()) externalSdDir.mkdirs()
+                val destFile = File(externalSdDir, safe)
+                val sdRequest = DownloadManager.Request(Uri.parse(url.trim()))
+                    .setTitle(safe)
+                    .setDescription("ForgeROM")
+                    .setAllowedOverMetered(true)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationUri(Uri.fromFile(destFile))
+                val id = manager.enqueue(sdRequest)
+                return EnqueueResult(
+                    id = id,
+                    targetPath = ZipPathResolver.normalizeToSdcard(destFile.absolutePath),
+                    usedExternalSd = true,
+                    fellBackToInternal = false
+                )
+            } catch (_: Exception) {
+                // OEM Scoped Storage restrictions may block secondary SD URIs; fall back to Downloads below.
+            }
+        }
+
         return try {
-            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val request = DownloadManager.Request(Uri.parse(url.trim()))
                 .setTitle(safe)
                 .setDescription("ForgeROM")
                 .setAllowedOverMetered(true)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safe)
-            manager.enqueue(request)
-        } catch (e: Exception) {
+            val id = manager.enqueue(request)
+            EnqueueResult(
+                id = id,
+                targetPath = publicDownloadPath(safe),
+                usedExternalSd = false,
+                fellBackToInternal = externalSdDir != null
+            )
+        } catch (_: Exception) {
             null
         }
     }
+
+    /** Starts a download into public Downloads and returns its DownloadManager ID, or null on failure. */
+    fun enqueue(context: Context, url: String, fileName: String): Long? =
+        enqueueTo(context, url, fileName, null)?.id
 
     /** Backward-compatible helper returning true when the download started. */
     fun start(context: Context, url: String, fileName: String): Boolean = enqueue(context, url, fileName) != null
@@ -130,7 +182,7 @@ object Downloader {
                     return sha256Stream(input)
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Fall through to ContentResolver / File / root
         }
         if (!fallbackUri.isNullOrBlank()) {
@@ -138,7 +190,7 @@ object Downloader {
                 context.contentResolver.openInputStream(Uri.parse(fallbackUri))?.use { input ->
                     return sha256Stream(input)
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Fall through
             }
         }
@@ -148,7 +200,7 @@ object Downloader {
                 if (f.canRead() && f.isFile) {
                     FileInputStream(f).use { input -> return sha256Stream(input) }
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Fall through
             }
         }
@@ -157,7 +209,7 @@ object Downloader {
 
     fun sha256ForUri(context: Context, uri: Uri): String? = try {
         context.contentResolver.openInputStream(uri)?.use { sha256Stream(it) }
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 
@@ -182,7 +234,7 @@ object Downloader {
                 if (input.read(head) < 2) false else head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
             }
         }
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 
@@ -190,7 +242,7 @@ object Downloader {
         try {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             manager.remove(downloadId)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Ignore cleanup failures
         }
     }

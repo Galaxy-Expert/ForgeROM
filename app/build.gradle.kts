@@ -19,8 +19,8 @@ android {
         applicationId = "com.forgerom.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9.0-beta"
+        versionCode = 11
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -63,6 +63,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.topjohnwu.libsu:core:6.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

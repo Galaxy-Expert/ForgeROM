@@ -3,6 +3,7 @@ package com.forgerom.app
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import com.forgerom.app.device.DeviceCatalog
 import com.forgerom.app.device.DeviceInfo
 import com.forgerom.app.device.PhoneChecker
 import com.forgerom.app.device.PhoneInfo
+import com.forgerom.app.device.RomMatchType
 import com.forgerom.app.sources.FreeSources
 import com.forgerom.app.sources.SourceParsers
 import kotlinx.coroutines.Dispatchers
@@ -34,11 +36,16 @@ import java.util.concurrent.TimeUnit
 
 enum class Screen { ONBOARDING, MAIN, PICKER, SETTINGS, GUIDE, DETAILS }
 
-/** SUGGEST = no root, never changes the device. ROOT = asks for su permission and unlocks recovery queue tools. */
+/** SUGGEST = no root, never changes the device. ROOT = asks for su via libsu and unlocks recovery queue tools. */
 enum class AppMode { SUGGEST, ROOT }
 
 data class UiError(@StringRes val res: Int, val detail: String = "")
-data class Notice(@StringRes val res: Int, val positive: Boolean, val detail: String = "")
+data class Notice(
+    @StringRes val res: Int,
+    val positive: Boolean,
+    val detail: String = "",
+    val showRootManagerAction: Boolean = false
+)
 data class UpdateInfo(val tag: String, val url: String)
 
 data class ActiveDownload(
@@ -55,7 +62,11 @@ data class ActiveDownload(
     val localPath: String? = null,
     val hashStatus: HashStatus = HashStatus.NONE,
     val computedSha256: String? = null,
-    val validZipHeader: Boolean? = null
+    val validZipHeader: Boolean? = null,
+    // ---- Added in v1.0.0 ----
+    val usedExternalSd: Boolean = false,
+    val speedBytesPerSec: Long = 0L,
+    val etaSeconds: Long? = null
 )
 
 data class InstallRequest(
@@ -65,7 +76,12 @@ data class InstallRequest(
     val computedSha256: String? = null,
     val expectedSha256: String? = null,
     val validZipHeader: Boolean? = null,
-    val isFromDownload: Boolean = false
+    val isFromDownload: Boolean = false,
+    // ---- Added in v1.0.0 ----
+    val romMatch: RomMatchType = RomMatchType.UNKNOWN,
+    val currentRomLabel: String? = null,
+    val targetRomLabel: String? = null,
+    val isEncrypted: Boolean? = null
 )
 
 data class UiState(
@@ -84,14 +100,13 @@ data class UiState(
     val update: UpdateInfo? = null,            // a newer ForgeROM release exists
     val updateCheckEnabled: Boolean = true,
     val crash: String? = null,                 // summary of a crash from the previous run
-    val phone: PhoneInfo? = null,              // result of the phone check
+    val phone: PhoneInfo? = null,              // result of the phone check (collected silently at startup)
     val phoneChecking: Boolean = false,
     val returnTo: Screen = Screen.MAIN,        // where the back button of the phone check goes
     val error: UiError? = null,
     val pickerQuery: String = "",
     val pickerResults: List<CatalogEntry> = emptyList(),
     val pickerLoading: Boolean = false,
-    // ---- Added in 0.9.0-beta (all defaulted for full compatibility) ----
     val rootStatus: RootStatus = RootStatus.UNKNOWN,
     val rootDetail: String = "",
     val orsProbe: OrsProbe? = null,
@@ -124,9 +139,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("forgerom", Context.MODE_PRIVATE)
     private val appVersion: String = try {
-        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0.9.0"
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.0"
     } catch (e: Exception) {
-        "0.9.0"
+        "1.0.0"
     }
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -144,6 +159,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pickerJob: Job? = null
     private var downloadPollJob: Job? = null
     private var verifyJob: Job? = null
+    private var initialRootCheckDone = false
 
     private val _state = MutableStateFlow(
         UiState(
@@ -165,10 +181,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val entry = catalog.resolve(device)
             _state.update { it.copy(detectedName = entry?.name, resolvingName = false) }
         }
-        // Returning user who chose root mode: check su again (no prompt if already allowed).
-        if (prefs.getString("mode", "suggest") == "root" && prefs.getBoolean("onboarded", false)) {
-            applyMode(AppMode.ROOT)
-        }
+        // Silent, non-root phone check at every launch (reads encryption, current OS, microSD, battery, etc.).
+        refreshPhoneSilent()
+        // NOTE: Do NOT invoke su inside init{}! Returning root-mode users are checked once MainScreen is visible
+        // via onMainVisible() so Magisk/KernelSU permission dialogs are never swallowed behind startup.
     }
 
     override fun onCleared() {
@@ -178,19 +194,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pickerJob?.cancel()
     }
 
+    /** Called once MainScreen is visible in foreground so any returning root prompt displays cleanly. */
+    fun onMainVisible() {
+        if (initialRootCheckDone) return
+        initialRootCheckDone = true
+        if (prefs.getString("mode", "suggest") == "root" && prefs.getBoolean("onboarded", false)) {
+            viewModelScope.launch {
+                delay(450L)
+                if (!_state.value.rootGranted && !_state.value.rootChecking) {
+                    applyMode(AppMode.ROOT)
+                }
+            }
+        }
+    }
+
     // ---- Onboarding, mode and settings ----
 
     fun completeOnboarding(mode: AppMode) {
-        applyMode(mode) {
-            prefs.edit().putBoolean("onboarded", true).apply()
-            _state.update { it.copy(screen = Screen.MAIN) }
+        if (mode == AppMode.SUGGEST) {
+            applyMode(AppMode.SUGGEST) {
+                prefs.edit().putBoolean("onboarded", true).apply()
+                _state.update { it.copy(screen = Screen.MAIN) }
+            }
+            return
+        }
+        // In root mode, keep the user on onboarding if root is denied so they see the exact error and Retry / Open Manager button.
+        applyMode(AppMode.ROOT) { granted ->
+            if (granted) {
+                initialRootCheckDone = true
+                prefs.edit().putBoolean("onboarded", true).apply()
+                _state.update { it.copy(screen = Screen.MAIN) }
+            }
         }
     }
 
     fun setMode(mode: AppMode) = applyMode(mode)
     fun recheckRoot() = applyMode(AppMode.ROOT)
 
-    private fun applyMode(mode: AppMode, onDone: () -> Unit = {}) {
+    fun openRootManager() {
+        val ctx = getApplication<Application>()
+        val opened = RootManager.openRootManager(ctx)
+        if (!opened) {
+            _state.update { it.copy(notice = Notice(R.string.root_manager_not_found, false)) }
+        }
+    }
+
+    private fun applyMode(mode: AppMode, onDone: (granted: Boolean) -> Unit = {}) {
         if (mode == AppMode.SUGGEST) {
             prefs.edit().putString("mode", "suggest").apply()
             _state.update {
@@ -202,7 +251,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     orsProbe = null
                 )
             }
-            onDone()
+            onDone(false)
             return
         }
         _state.update { it.copy(rootChecking = true) }
@@ -218,6 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 RootStatus.ERROR -> R.string.root_error
                 else -> R.string.root_denied
             }
+            val showMgr = !granted && res.status != RootStatus.NOT_FOUND
             _state.update {
                 it.copy(
                     mode = if (granted) AppMode.ROOT else AppMode.SUGGEST,
@@ -226,10 +276,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     rootStatus = res.status,
                     rootDetail = res.detail,
                     orsProbe = probe,
-                    notice = Notice(noticeRes, granted, if (granted) "" else res.detail)
+                    notice = Notice(noticeRes, granted, if (granted) "" else res.detail, showRootManagerAction = showMgr)
                 )
             }
-            onDone()
+            onDone(granted)
         }
     }
 
@@ -248,7 +298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openGuide() = _state.update { it.copy(screen = Screen.GUIDE) }
     fun closeGuide() = _state.update { it.copy(screen = Screen.MAIN) }
 
-    // ---- Phone check ----
+    // ---- Phone check (rootless by default, runs silently on launch) ----
 
     fun openDetails() {
         _state.update {
@@ -266,6 +316,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeDetails() = _state.update { it.copy(screen = it.returnTo) }
 
+    /** Silent startup collection: ALWAYS rootless so it never triggers a Magisk prompt. */
+    private fun refreshPhoneSilent() {
+        viewModelScope.launch {
+            val info = try {
+                withContext(Dispatchers.IO) {
+                    PhoneChecker.collect(getApplication<Application>(), checkRootRecovery = false)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (info != null) {
+                _state.update { it.copy(phone = info) }
+            }
+        }
+    }
+
     fun refreshPhone() {
         _state.update { it.copy(phoneChecking = true) }
         val checkOrs = _state.value.rootGranted
@@ -274,7 +340,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) {
                     PhoneChecker.collect(getApplication<Application>(), checkRootRecovery = checkOrs)
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
             _state.update { it.copy(phone = info ?: it.phone, phoneChecking = false) }
@@ -318,7 +384,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val latest = try {
                 withContext(Dispatchers.IO) { updateChecker.latest() }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             } ?: return@launch
             prefs.edit()
@@ -332,32 +398,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Downloads + SHA-256 verification ----
 
-    fun download(file: DownloadInfo) {
+    fun download(file: DownloadInfo) = downloadTo(file, useExternalSd = false)
+
+    fun downloadTo(file: DownloadInfo, useExternalSd: Boolean) {
         val ctx = getApplication<Application>()
         val safeName = Downloader.safeFileName(file.fileName)
-        val id = Downloader.enqueue(ctx, file.url, safeName)
-        if (id == null) {
+        val sdDir = if (useExternalSd) {
+            (_state.value.phone?.externalSd ?: PhoneChecker.findExternalSd(ctx))?.downloadDir
+        } else null
+        val enq = Downloader.enqueueTo(ctx, file.url, safeName, sdDir)
+        if (enq == null) {
             _state.update { it.copy(notice = Notice(R.string.download_failed, false)) }
             return
         }
-        val expectedPath = Downloader.publicDownloadPath(safeName)
         prefs.edit()
-            .putLong("dl_id", id)
+            .putLong("dl_id", enq.id)
             .putString("dl_file", safeName)
             .putString("dl_url", file.url)
             .putString("dl_sha256", file.sha256 ?: "")
             .putLong("dl_size", file.sizeBytes ?: -1L)
+            .putString("dl_path", enq.targetPath)
+            .putBoolean("dl_ext_sd", enq.usedExternalSd)
             .apply()
         val initial = ActiveDownload(
-            id = id,
+            id = enq.id,
             fileName = safeName,
             url = file.url,
             expectedSha256 = file.sha256,
             expectedSize = file.sizeBytes,
-            localPath = expectedPath
+            localPath = enq.targetPath,
+            usedExternalSd = enq.usedExternalSd
         )
-        _state.update { it.copy(activeDownload = initial, notice = Notice(R.string.download_started, true)) }
-        startDownloadPolling(id)
+        val noticeRes = when {
+            enq.fellBackToInternal -> R.string.download_sd_fallback
+            enq.usedExternalSd -> R.string.download_started_sd
+            else -> R.string.download_started
+        }
+        _state.update { it.copy(activeDownload = initial, notice = Notice(noticeRes, !enq.fellBackToInternal)) }
+        startDownloadPolling(enq.id)
+    }
+
+    fun retryDownload() {
+        val dl = _state.value.activeDownload ?: return
+        if (dl.url.isBlank()) return
+        val info = DownloadInfo(dl.url, dl.fileName, dl.expectedSize, dl.expectedSha256)
+        val useSd = dl.usedExternalSd
+        cancelDownload(silent = true)
+        downloadTo(info, useExternalSd = useSd)
+    }
+
+    fun cancelDownload(silent: Boolean = false) {
+        val dl = _state.value.activeDownload
+        downloadPollJob?.cancel()
+        verifyJob?.cancel()
+        if (dl != null) {
+            val ctx = getApplication<Application>()
+            viewModelScope.launch(Dispatchers.IO) {
+                Downloader.remove(ctx, dl.id)
+            }
+        }
+        clearSavedDownload()
+        if (!silent) {
+            _state.update { it.copy(notice = Notice(R.string.dl_cancelled, true)) }
+        }
     }
 
     private fun restoreDownload() {
@@ -367,12 +470,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val url = prefs.getString("dl_url", "").orEmpty()
         val sha = prefs.getString("dl_sha256", "").orEmpty().ifBlank { null }
         val size = prefs.getLong("dl_size", -1L).takeIf { it > 0 }
-        val path = Downloader.publicDownloadPath(fileName)
+        val savedPath = prefs.getString("dl_path", null)?.takeIf { it.isNotBlank() }
+        val path = savedPath ?: Downloader.publicDownloadPath(fileName)
+        val usedSd = prefs.getBoolean("dl_ext_sd", false)
         _state.update {
             it.copy(
                 activeDownload = ActiveDownload(
-                    id = id, fileName = fileName, url = url,
-                    expectedSha256 = sha, expectedSize = size, localPath = path
+                    id = id,
+                    fileName = fileName,
+                    url = url,
+                    expectedSha256 = sha,
+                    expectedSize = size,
+                    localPath = path,
+                    usedExternalSd = usedSd
                 )
             )
         }
@@ -383,30 +493,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         downloadPollJob?.cancel()
         downloadPollJob = viewModelScope.launch {
             val ctx = getApplication<Application>()
+            var lastTimeMs = 0L
+            var lastBytes = -1L
+            var smoothSpeed = 0L
             while (isActive) {
                 val snap = withContext(Dispatchers.IO) { Downloader.query(ctx, id) }
                 if (snap == null) {
-                    // User deleted it from system Downloads app
                     clearSavedDownload()
                     break
                 }
                 val current = _state.value.activeDownload ?: break
                 if (current.id != id) break
+
+                val nowMs = SystemClock.elapsedRealtime()
+                val total = if (snap.totalBytes > 0) snap.totalBytes else (current.expectedSize ?: -1L)
+                if (snap.phase == DownloadPhase.RUNNING && snap.downloadedBytes >= 0) {
+                    if (lastBytes >= 0 && nowMs > lastTimeMs) {
+                        val dtSec = (nowMs - lastTimeMs) / 1000.0
+                        val db = snap.downloadedBytes - lastBytes
+                        if (dtSec >= 0.3 && db >= 0) {
+                            val instant = (db / dtSec).toLong()
+                            smoothSpeed = if (smoothSpeed == 0L) instant else ((smoothSpeed * 6 + instant * 4) / 10)
+                            lastTimeMs = nowMs
+                            lastBytes = snap.downloadedBytes
+                        }
+                    } else {
+                        lastTimeMs = nowMs
+                        lastBytes = snap.downloadedBytes
+                    }
+                } else if (snap.phase == DownloadPhase.PAUSED || snap.phase == DownloadPhase.PENDING) {
+                    smoothSpeed = 0L
+                    lastBytes = -1L
+                }
+
+                val etaSec = if (snap.phase == DownloadPhase.RUNNING && smoothSpeed > 0 && total > snap.downloadedBytes) {
+                    (total - snap.downloadedBytes) / smoothSpeed
+                } else null
+
+                // Resolve real filesystem path if DownloadManager appended a suffix like -1.zip
+                val resolvedPath = snap.localUri
+                    ?.takeIf { it.startsWith("file://") }
+                    ?.let { runCatching { Uri.parse(it).path }.getOrNull() }
+                    ?.let { ZipPathResolver.normalizeToSdcard(it) }
+                    ?: current.localPath
+
                 val updated = current.copy(
                     phase = snap.phase,
                     downloadedBytes = snap.downloadedBytes,
-                    totalBytes = if (snap.totalBytes > 0) snap.totalBytes else (current.expectedSize ?: -1L),
+                    totalBytes = total,
                     failReason = snap.reason,
-                    localUri = snap.localUri ?: current.localUri
+                    localUri = snap.localUri ?: current.localUri,
+                    localPath = resolvedPath,
+                    speedBytesPerSec = if (snap.phase == DownloadPhase.RUNNING) smoothSpeed else 0L,
+                    etaSeconds = etaSec
                 )
                 _state.update { it.copy(activeDownload = updated) }
+                if (resolvedPath != current.localPath && resolvedPath != null) {
+                    prefs.edit().putString("dl_path", resolvedPath).apply()
+                }
                 when (snap.phase) {
                     DownloadPhase.SUCCESSFUL -> {
                         verifyActiveDownload()
                         break
                     }
                     DownloadPhase.FAILED -> break
-                    else -> delay(1000L)
+                    else -> delay(800L)
                 }
             }
         }
@@ -458,6 +609,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .remove("dl_url")
             .remove("dl_sha256")
             .remove("dl_size")
+            .remove("dl_path")
+            .remove("dl_ext_sd")
             .apply()
         _state.update { it.copy(activeDownload = null) }
     }
@@ -472,6 +625,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val path = dl.localPath ?: Downloader.publicDownloadPath(dl.fileName)
+        val phone = _state.value.phone
+        val (romMatch, curLabel, tgtLabel) = PhoneChecker.matchRom(phone, "${dl.fileName} ${dl.url}")
         _state.update {
             it.copy(
                 installRequest = InstallRequest(
@@ -481,7 +636,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     computedSha256 = dl.computedSha256,
                     expectedSha256 = dl.expectedSha256,
                     validZipHeader = dl.validZipHeader,
-                    isFromDownload = true
+                    isFromDownload = true,
+                    romMatch = romMatch,
+                    currentRomLabel = curLabel,
+                    targetRomLabel = tgtLabel,
+                    isEncrypted = phone?.isEncrypted
                 )
             )
         }
@@ -492,6 +651,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ctx = getApplication<Application>()
             val info = withContext(Dispatchers.IO) { ZipPathResolver.inspect(ctx, uri) }
             val fallbackPath = info.resolvedPath ?: "/sdcard/Download/${info.displayName}"
+            val phone = _state.value.phone
+            val (romMatch, curLabel, tgtLabel) = PhoneChecker.matchRom(phone, info.displayName)
             _state.update {
                 it.copy(
                     installRequest = InstallRequest(
@@ -499,7 +660,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         initialPath = fallbackPath,
                         hashStatus = HashStatus.UNAVAILABLE,
                         validZipHeader = info.isZipHeaderValid,
-                        isFromDownload = false
+                        isFromDownload = false,
+                        romMatch = romMatch,
+                        currentRomLabel = curLabel,
+                        targetRomLabel = tgtLabel,
+                        isEncrypted = phone?.isEncrypted
                     )
                 )
             }
@@ -508,7 +673,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissInstallRequest() = _state.update { it.copy(installRequest = null) }
 
-    fun confirmOrsInstall(path: String, rebootNow: Boolean) {
+    fun confirmOrsInstall(path: String, rebootNow: Boolean, wipeData: Boolean = false) {
         val req = _state.value.installRequest ?: return
         if (req.hashStatus == HashStatus.MISMATCH) {
             _state.update { it.copy(installRequest = null, notice = Notice(R.string.install_blocked_hash, false)) }
@@ -516,10 +681,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(installBusy = true) }
         viewModelScope.launch {
-            val res = RootManager.queueZipInstall(path.trim(), rebootNow)
+            val res = RootManager.queueZipInstall(path.trim(), rebootNow, wipeData)
             val probe = if (res.ok && !rebootNow) RootManager.probeOpenRecoveryScript() else _state.value.orsProbe
             val notice = when {
                 res.ok && rebootNow -> Notice(R.string.install_queued_rebooting, true)
+                res.ok && wipeData -> Notice(R.string.install_queued_wipe_only, true, res.message)
                 res.ok -> Notice(R.string.install_queued_only, true, res.message)
                 res.errorCode == "invalid_path" -> Notice(R.string.install_err_invalid_path, false, path)
                 res.errorCode == "missing" -> Notice(R.string.install_err_missing, false, path)
@@ -535,6 +701,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /** Used in the safe manual Format Data flow: closes dialog and reboots directly to recovery without writing ORS. */
+    fun rebootForManualInstall() {
+        _state.update { it.copy(installRequest = null) }
+        rebootToRecovery()
     }
 
     fun cancelQueuedScript() {
